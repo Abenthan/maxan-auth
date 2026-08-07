@@ -126,14 +126,13 @@ Fuente de verdad del comportamiento a replicar: `D:\Desarrollos\maxan-erp\AGENTS
 4. **Ecosistema**: login en web corporativa, logout global, refinamientos.
 
 ## Próximos pasos (retomar sesión)
-- **Estado**: Fase 2 backend completada y **probada contra la BD dev real** (register 201/409, login 200 + cookie, session, me, logout + revocación 401, change-password, check-first-run, seed-admin 409). **Fase 3 frontend completada** (Login/Register/Home, AuthContext, SSO redirect) con build + lint limpios y flujo login→session→logout probado vía proxy dev (5175). Stack dev Docker levantado (`maxan-auth-backend-dev`, `maxan-auth-frontend-dev`).
+- **Estado**: Backend Fase 2 y Frontend Fase 3 completados y probados contra la BD dev real (login 200 + cookie, session, logout + revocación 401, register 201/409). Repo git de maxan-auth inicializado: ramas **`main`** (producción) y **`develop`** (pruebas), 2 commits (`abab048`, `c9c979f`). maxan-erp **pusheado** (`a04aafe`: red `maxan_shared` + deploy + puerto dev). Config de producción endurecida: `JWT_SECRET` obligatorio en prod (`config/auth.js` lanza error y `docker-compose.prod.yml` exige `${JWT_SECRET:?}`) y `deploy.sh` con validación de compose + backup BD + `git pull --ff-only` + health check con rollback sugerido. Stack dev Docker levantado (`maxan-auth-backend-dev` 3006, `maxan-auth-frontend-dev` 5175) con flujo completo re-probado.
 - **Usuario de prueba creado en dev**: `cliente.prueba@test.com` / `secreto123` (empresa "Clientes Web", rol "Cliente Tienda", permisos `tienda.perfil`, `tienda.pedidos`).
 - **Detalle clave**: el backend requiere `app.locals.pool` (ya seteado en `index.js`); sin él los controllers fallan con "Cannot read properties of undefined".
 - **Pendientes**:
-  1. `git init` de maxan-auth + primer commit (hoy **no** es repo git).
-  2. Commit + push de **maxan-erp** (pendiente: `docker-compose.prod.yml` modificado con red `maxan_shared` y `deploy.sh` con `cd ~/maxan-erp`; remoto `github.com/Abenthan/maxan-erp.git`, rama `main`).
-  3. Servidor: crear red `docker network create maxan_shared`, recrear postgres del ERP en ella, y desplegar auth (requiere `.env.prod` con `JWT_SECRET` **real idéntico al ERP**). Endurecer `docker-compose.prod.yml` para exigir `JWT_SECRET` (hoy hay fallback dev en `config/auth.js`).
-  4. Fase 4 — Integración ERP (flag `AUTH_DELEGATED`) y luego Tienda/Ecosistema.
+  1. Repo GitHub: crear **vacío** `github.com/Abenthan/maxan-auth.git` → `git remote add origin <url>` + `git push -u origin main` + `git push -u origin develop` (pendiente hasta que exista el repo; `gh` CLI no instalado).
+  2. Servidor: crear red `docker network create maxan_shared`, recrear postgres del ERP en ella, crear `~/maxan-auth/.env.prod` con `JWT_SECRET` **real idéntico al ERP** + `DB_USER/DB_PASSWORD/DB_NAME`, aplicar `db/01_sesiones.sql`, y ejecutar `bash deploy.sh` (requiere deploy key read-only del repo). Verificar https://auth.maxansistemas.com/health + login real.
+  3. Fase 4 — Integración ERP (flag `AUTH_DELEGATED`) y luego Tienda/Ecosistema.
 - **Envío del JWT**: en `credentials` de cookie, nunca en query string (evita fugas en logs/referer).
 
 ## Comandos de desarrollo

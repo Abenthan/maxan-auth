@@ -196,14 +196,33 @@ docker network create maxan_shared
 ### Desplegar en el servidor
 
 ```bash
-bash deploy.sh     # git pull + crear red (si falta) + docker compose up -d --build + prune
+bash deploy.sh
 ```
+
+`deploy.sh` endurecido:
+1. Valida el compose (`docker compose config --quiet`) y exige `JWT_SECRET` (falla si falta).
+2. Hace **backup** de la BD del ERP (`pg_dump` del contenedor `maxan_db` → `~/backups/maxan-auth/`).
+3. `git pull --ff-only origin main`.
+4. Crea la red `maxan_shared` (si falta) + `docker compose up -d --build` + `prune`.
+5. **Health check** de `http://127.0.0.1:8081/health`; si falla, imprime logs y sale con código de error.
 
 Equivalente manual:
 
 ```bash
 docker network create maxan_shared           # solo la primera vez
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+```
+
+> `.env.prod` en el servidor debe incluir `JWT_SECRET` con el **mismo valor** que el del ERP, y `DB_USER/DB_PASSWORD/DB_NAME` reales. Sin `JWT_SECRET` el backend no arranca en producción (error explícito).
+
+## Flujo de trabajo git
+
+- **`main`** — lo que está en producción. Solo se actualiza con `git pull --ff-only` en el servidor.
+- **`develop`** — rama de integración/pruebas (dev local).
+- Regla: **nunca probar en producción**; todo pasa por `develop` y luego se mergea a `main`.
+
+```
+git checkout main && git merge develop && git push origin main   # publicar cambios
 ```
 
 ## Integración con las apps
@@ -290,9 +309,12 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 - [ ] Navbar con sesión
 
 ### Fase 6 - Despliegue
-- [ ] Producción
+- [x] Config de producción endurecida (JWT_SECRET obligatorio, backup + health check en deploy.sh)
+- [x] Repos git listos (main/develop) + maxan-erp pusheado (red maxan_shared)
+- [ ] Crear repo GitHub `maxan-auth` y pushear (pendiente usuario)
+- [ ] Servidor: `.env.prod` con JWT_SECRET real + red maxan_shared + migración `01_sesiones.sql`
+- [ ] Desplegar y verificar https://auth.maxansistemas.com/health
 - [ ] Pruebas E2E
-- [ ] Documentación
 
 ### Fase 7 - Hardening (Post-MVP)
 - [ ] Refresh Tokens
