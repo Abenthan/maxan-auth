@@ -11,16 +11,24 @@ echo "== Validando compose =="
 docker compose -f docker-compose.prod.yml --env-file .env.prod config --quiet
 
 echo "== Backup BD (postgres del ERP) =="
-set -a
-# shellcheck disable=SC1091
-source .env.prod
-set +a
-if docker exec maxan_db pg_dump -U "$DB_USER" -d "$DB_NAME" -F c -f "/tmp/auth_pre_${STAMP}.dump" 2>/dev/null; then
-  docker cp "maxan_db:/tmp/auth_pre_${STAMP}.dump" "${BACKUP_DIR}/auth_pre_${STAMP}.dump"
-  docker exec maxan_db rm -f "/tmp/auth_pre_${STAMP}.dump"
-  echo "Backup creado: ${BACKUP_DIR}/auth_pre_${STAMP}.dump"
+# Leer solo las claves necesarias sin ejecutar .env.prod (evita errores con valores con caracteres especiales)
+DB_USER=$(grep -E '^DB_USER=' .env.prod | head -n1 | cut -d= -f2- | tr -d '"')
+DB_NAME=$(grep -E '^DB_NAME=' .env.prod | head -n1 | cut -d= -f2- | tr -d '"')
+JWT_SECRET_CHECK=$(grep -E '^JWT_SECRET=' .env.prod | head -n1 | cut -d= -f2- | tr -d '"')
+if [ -z "$JWT_SECRET_CHECK" ] || [[ "$JWT_SECRET_CHECK" == *"<"* ]]; then
+  echo "ADVERTENCIA: JWT_SECRET vacío o con valor de plantilla en .env.prod."
+  echo "Debe ser el MISMO valor real que en ~/maxan-erp/.env para que el ERP acepte los tokens."
+fi
+if [ -n "$DB_USER" ] && [ -n "$DB_NAME" ]; then
+  if docker exec maxan_db pg_dump -U "$DB_USER" -d "$DB_NAME" -F c -f "/tmp/auth_pre_${STAMP}.dump" 2>/dev/null; then
+    docker cp "maxan_db:/tmp/auth_pre_${STAMP}.dump" "${BACKUP_DIR}/auth_pre_${STAMP}.dump"
+    docker exec maxan_db rm -f "/tmp/auth_pre_${STAMP}.dump"
+    echo "Backup creado: ${BACKUP_DIR}/auth_pre_${STAMP}.dump"
+  else
+    echo "AVISO: no se pudo crear backup de BD (¿postgres del ERP arriba y credenciales correctas?)"
+  fi
 else
-  echo "AVISO: no se pudo crear backup de BD (¿postgres del ERP arriba y credenciales correctas?)"
+  echo "AVISO: DB_USER/DB_NAME no encontrados en .env.prod; se omite backup."
 fi
 
 echo "== Pulling latest code (ff-only) =="
