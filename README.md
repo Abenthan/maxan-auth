@@ -301,8 +301,9 @@ git checkout main && git merge develop && git push origin main   # publicar camb
 - [x] Redirecciones SSO
 
 ### Fase 4 - Integración ERP
-- [ ] Delegar autenticación
-- [ ] Validar compatibilidad JWT
+- [x] Código SSO preparado en maxan-erp (rama `develop`, flag `VITE_AUTH_DELEGATED` off por defecto)
+- [ ] Probar flujo con flag activo (dev y prod)
+- [ ] Activar flag en el build de producción
 - [ ] Logout global
 
 ### Fase 5 - Integración Web y Tienda

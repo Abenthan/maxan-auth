@@ -132,7 +132,7 @@ Fuente de verdad del comportamiento a replicar: `D:\Desarrollos\maxan-erp\AGENTS
 - **Usuario de prueba creado en dev**: `cliente.prueba@test.com` / `secreto123` (empresa "Clientes Web", rol "Cliente Tienda", permisos `tienda.perfil`, `tienda.pedidos`).
 - **Detalles clave**: el backend requiere `app.locals.pool` (seteado en `index.js`); `trust proxy` habilitado (headers X-Forwarded de Caddy+nginx); cookie prod = `Secure` + `SameSite=None` + dominio `.maxansistemas.com` (`sameSite: "lax"` en dev).
 - **Pendientes**:
-  1. Fase 4 — Integración ERP (flag `AUTH_DELEGATED`): Login.tsx del ERP redirige a auth, interceptor 401 a auth, AuthContext.login/logout contra auth, probar contra auth local y prod.
+  1. Fase 4 — Integración ERP **implementada en maxan-erp (rama `develop`, flag OFF por defecto)**: `frontend/src/lib/authSso.ts`, `AuthContext` (restaura sesión vía `auth.../api/auth/session`, logout revoca cookie), `Login.tsx` (redirige a auth), interceptor 401 (`lib/api.ts`), `vite-env.d.ts`, `.env.example`. Backend ERP **sin cambios**. Falta: probar con `VITE_AUTH_DELEGATED=true` contra auth local y prod, y activar el flag en el build de producción. Dev listo: auth `.env.dev` CORS ya incluye `http://localhost:5173` (ERP dev).
   2. Fase 3/Tienda — conectar `/tienda` en web corporativa, Navbar con login opcional, registro de clientes.
   3. Caddyfile servidor: `hotelbot.maxansistemas.com → 3005` (pendiente manual).
 - **Envío del JWT**: en `credentials` de cookie, nunca en query string (evita fugas en logs/referer).
