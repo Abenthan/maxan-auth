@@ -9,9 +9,10 @@ Actualizar **AGENTS.md** y **README.md** conforme avanza el desarrollo. El READM
 ## Estado actual (real)
 - `frontend/` — **Fase 3 completada**: React 19 + Vite 8 + TS 6 + Tailwind CSS 4 + react-router-dom v7 + axios. Páginas Login/Register (card minimal marca Maxan), Home con estado de sesión, `AuthContext` (sesión en mount vía `/api/auth/session` con `credentials: include`, login/logout, JWT en localStorage), manejo de `?app`/`?redirect` para SSO. `src/lib/api.ts` (axios base `/api` + `withCredentials`). Dockerfile (prod nginx + dev Vite), nginx.conf (proxy `/api` → `auth-backend:3006`) y `vite.config.ts` (plugin tailwind, proxy `/api`, puerto dev 5175).
 - `Backend/` — Auth SSO **funcional** (Fase 2): Express 5 + `pg` + `bcrypt` + `jsonwebtoken` + `cookie-parser`. `src/index.js` (servidor, `GET /health`, seed "Cliente Tienda" al arrancar, `app.locals.pool`), `src/config/{db,auth}.js`, `src/middleware/auth.js` (`authenticate`/`authorize` idénticos al ERP), `src/routes/auth.js` + `src/controllers/authController.js` (8 endpoints), `src/services/sessions.js` (sesiones sha256 + cookies httpOnly), `src/seed/{permisos,tienda}.js`. Backend en puerto 3006.
-- `db/` — `01_sesiones.sql` (tabla `usuarios.sesiones`) **aplicada** contra `maxan_db_dev`.
+- `db/` — `01_sesiones.sql` (tabla `usuarios.sesiones`) **aplicada** contra `maxan_db_dev` y contra la BD prod del ERP (`maxan_erp`).
+- **Producción desplegada y verificada (2026-08-07)**: `auth.maxansistemas.com` activo. Backend container healthy (healthcheck interno + `/health` con `db: connected` vía nginx), frontend nginx en `127.0.0.1:8081` (Caddy). Verificado: `GET /api/auth/check-first-run` → 200, `GET /api/auth/session` sin cookie → 401, **login real desde el navegador OK**. Backup pre-deploy: `~/backups/maxan-auth/auth_pre_20260807_094059.dump`.
 - `README v1.md` — Versión anterior, obsoleta; la fuente es `README.md`.
-- `deploy.sh` — Deploy en servidor (pull + crear red + up --build + prune).
+- `deploy.sh` — Deploy en servidor endurecido: valida compose (exige `JWT_SECRET`), backup BD (`pg_dump` de `maxan_db`), `git pull --ff-only`, crea red si falta, `up --build`, health check real vía `/health` con rollback sugerido. Lee `.env.prod` con `grep` (nunca `source`, evita errores con valores con caracteres especiales).
 
 ## Ecosistema
 | Aplicación | URL | Puerto local | Stack |
@@ -126,13 +127,14 @@ Fuente de verdad del comportamiento a replicar: `D:\Desarrollos\maxan-erp\AGENTS
 4. **Ecosistema**: login en web corporativa, logout global, refinamientos.
 
 ## Próximos pasos (retomar sesión)
-- **Estado**: Backend Fase 2 y Frontend Fase 3 completados y probados contra la BD dev real (login 200 + cookie, session, logout + revocación 401, register 201/409). Repo git de maxan-auth inicializado: ramas **`main`** (producción) y **`develop`** (pruebas), 2 commits (`abab048`, `c9c979f`). maxan-erp **pusheado** (`a04aafe`: red `maxan_shared` + deploy + puerto dev). Config de producción endurecida: `JWT_SECRET` obligatorio en prod (`config/auth.js` lanza error y `docker-compose.prod.yml` exige `${JWT_SECRET:?}`) y `deploy.sh` con validación de compose + backup BD + `git pull --ff-only` + health check con rollback sugerido. Stack dev Docker levantado (`maxan-auth-backend-dev` 3006, `maxan-auth-frontend-dev` 5175) con flujo completo re-probado.
+- **Estado**: Producción **DESPLEGADA y verificada** (2026-08-07) — `auth.maxansistemas.com` activo, `/health` OK (BD conectada), `check-first-run` 200, `session` 401 sin cookie, login real en navegador OK. Backend y Frontend Fase 2/3 completados. Git: ramas **`main`** (producción) y **`develop`** (pruebas) pusheadas en `github.com/Abenthan/maxan-auth`; maxan-erp pusheado (`a04aafe`: red `maxan_shared` + deploy + puerto dev). `deploy.sh` robusto (grep de `.env.prod`, backup, pull ff-only, health check real).
+- **Infra producción**: red `maxan_shared` creada; `maxan_db` (postgres del ERP) en ella; auth-backend conecta por DNS `maxan_db:5432`. `~/maxan-auth/.env.prod` con `JWT_SECRET` real **idéntico** al de `~/maxan-erp/.env` (ambos actualizados; los usuarios del ERP re-loguean una vez). Migración `01_sesiones.sql` aplicada en prod. Frontend expone `127.0.0.1:8081` (Caddy).
 - **Usuario de prueba creado en dev**: `cliente.prueba@test.com` / `secreto123` (empresa "Clientes Web", rol "Cliente Tienda", permisos `tienda.perfil`, `tienda.pedidos`).
-- **Detalle clave**: el backend requiere `app.locals.pool` (ya seteado en `index.js`); sin él los controllers fallan con "Cannot read properties of undefined".
+- **Detalles clave**: el backend requiere `app.locals.pool` (seteado en `index.js`); `trust proxy` habilitado (headers X-Forwarded de Caddy+nginx); cookie prod = `Secure` + `SameSite=None` + dominio `.maxansistemas.com` (`sameSite: "lax"` en dev).
 - **Pendientes**:
-  1. Repo GitHub: crear **vacío** `github.com/Abenthan/maxan-auth.git` → `git remote add origin <url>` + `git push -u origin main` + `git push -u origin develop` (pendiente hasta que exista el repo; `gh` CLI no instalado).
-  2. Servidor: crear red `docker network create maxan_shared`, recrear postgres del ERP en ella, crear `~/maxan-auth/.env.prod` con `JWT_SECRET` **real idéntico al ERP** + `DB_USER/DB_PASSWORD/DB_NAME`, aplicar `db/01_sesiones.sql`, y ejecutar `bash deploy.sh` (requiere deploy key read-only del repo). Verificar https://auth.maxansistemas.com/health + login real.
-  3. Fase 4 — Integración ERP (flag `AUTH_DELEGATED`) y luego Tienda/Ecosistema.
+  1. Fase 4 — Integración ERP (flag `AUTH_DELEGATED`): Login.tsx del ERP redirige a auth, interceptor 401 a auth, AuthContext.login/logout contra auth, probar contra auth local y prod.
+  2. Fase 3/Tienda — conectar `/tienda` en web corporativa, Navbar con login opcional, registro de clientes.
+  3. Caddyfile servidor: `hotelbot.maxansistemas.com → 3005` (pendiente manual).
 - **Envío del JWT**: en `credentials` de cookie, nunca en query string (evita fugas en logs/referer).
 
 ## Comandos de desarrollo

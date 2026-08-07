@@ -4,6 +4,8 @@ Servicio central de autenticación (SSO) del ecosistema Maxan Sistemas.
 
 Provee el login/registro único para **erp.maxansistemas.com**, **maxansistemas.com** (incluida la tienda `/tienda`) y cualquier aplicación futura, emitido desde el subdominio **auth.maxansistemas.com**.
 
+> **Estado (2026-08-07):** desplegado y verificado en producción — **auth.maxansistemas.com** activo (`/health` OK, login real OK). El backend de auth comparte la BD del ERP (schema `usuarios`) y el `JWT_SECRET` de producción.
+
 ## Objetivo
 
 Separar la lógica de autenticación que hoy vive dentro del ERP (`maxan-erp`) hacia un servicio independiente que:
@@ -311,9 +313,9 @@ git checkout main && git merge develop && git push origin main   # publicar camb
 ### Fase 6 - Despliegue
 - [x] Config de producción endurecida (JWT_SECRET obligatorio, backup + health check en deploy.sh)
 - [x] Repos git listos (main/develop) + maxan-erp pusheado (red maxan_shared)
-- [ ] Crear repo GitHub `maxan-auth` y pushear (pendiente usuario)
-- [ ] Servidor: `.env.prod` con JWT_SECRET real + red maxan_shared + migración `01_sesiones.sql`
-- [ ] Desplegar y verificar https://auth.maxansistemas.com/health
+- [x] Repo GitHub `maxan-auth` creado y pusheado (main + develop)
+- [x] Servidor: red maxan_shared + postgres del ERP en ella + `.env.prod` con JWT_SECRET real + migración `01_sesiones.sql`
+- [x] Desplegado y verificado: https://auth.maxansistemas.com/health OK, login real OK (2026-08-07)
 - [ ] Pruebas E2E
 
 ### Fase 7 - Hardening (Post-MVP)
