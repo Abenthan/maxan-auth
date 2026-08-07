@@ -20,6 +20,7 @@ services:
     environment:
       DB_HOST: ${DB_HOST:?Define DB_HOST en .env.prod}
       DB_PORT: ${DB_PORT:?Define DB_PORT en .env.prod}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env.prod (idéntico al del ERP)}
       NODE_ENV: production
     expose:
       - "3006"

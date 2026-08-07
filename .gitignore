@@ -5,3 +5,10 @@
 
 # Node
 node_modules/
+
+# Builds
+frontend/dist/
+Backend/dist/
+
+# opencode
+.opencode/
