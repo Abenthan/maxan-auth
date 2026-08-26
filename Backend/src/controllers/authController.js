@@ -8,6 +8,7 @@ const {
   createSession,
   findSession,
   revokeSession,
+  deleteUserSessions,
   setSessionCookie,
   clearSessionCookie,
 } = require("../services/sessions");
@@ -184,6 +185,8 @@ async function session(req, res) {
     const { roles, permisos } = await cargarRolesPermisos(pool, user.id);
     const nuevoToken = jwt.sign(buildTokenPayload(user, roles, permisos), JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     const expiresAt = new Date(jwt.decode(nuevoToken).exp * 1000);
+
+    await createSession(pool, user.id, nuevoToken, expiresAt);
     setSessionCookie(res, nuevoToken, expiresAt);
 
     res.json({ token: nuevoToken, user: formatearUser(user, roles, permisos) });
@@ -197,7 +200,12 @@ async function logout(req, res) {
   try {
     const token = req.cookies[COOKIE_NAME];
     if (token) {
-      await revokeSession(pool, token);
+      try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        await deleteUserSessions(pool, decoded.id);
+      } catch {
+        await revokeSession(pool, token);
+      }
     }
     clearSessionCookie(res);
     res.json({ success: true, message: "Sesión cerrada" });

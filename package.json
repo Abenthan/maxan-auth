@@ -1,0 +1,21 @@
+{
+  "name": "maxan-auth",
+  "version": "1.0.0",
+  "description": "Servicio central de autenticación (SSO) del ecosistema Maxan Sistemas.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Abenthan/maxan-auth.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Abenthan/maxan-auth/issues"
+  },
+  "homepage": "https://github.com/Abenthan/maxan-auth#readme"
+}

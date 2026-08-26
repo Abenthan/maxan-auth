@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { errorMessage } from '../lib/api'
 
 export default function Login() {
-  const { login, user, loading } = useAuth()
+  const { login, user, token, loading } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirect = searchParams.get('redirect')
@@ -17,20 +17,24 @@ export default function Login() {
   const registered = searchParams.get('registered') === '1'
 
   useEffect(() => {
-    if (!loading && user) {
-      if (redirect) window.location.href = redirect
-      else navigate('/')
+    if (!loading && user && token) {
+      if (redirect) {
+        const sep = redirect.includes('?') ? '&' : '?'
+        window.location.href = `${redirect}${sep}token=${token}`
+      } else navigate('/')
     }
-  }, [loading, user, redirect, navigate])
+  }, [loading, user, token, redirect, navigate])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError('')
     setSubmitting(true)
     try {
-      await login(username.trim(), password)
-      if (redirect) window.location.href = redirect
-      else navigate('/')
+      const { token: loginToken } = await login(username.trim(), password)
+      if (redirect) {
+        const sep = redirect.includes('?') ? '&' : '?'
+        window.location.href = `${redirect}${sep}token=${loginToken}`
+      } else navigate('/')
     } catch (err) {
       setError(errorMessage(err))
     } finally {

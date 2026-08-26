@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const { COOKIE_NAME, COOKIE_DOMAIN, COOKIE_SECURE } = require("../config/auth");
+const { COOKIE_NAME, COOKIE_DOMAIN } = require("../config/auth");
 
 function hashToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -38,11 +38,16 @@ async function revokeSession(pool, token) {
   await pool.query("DELETE FROM usuarios.sesiones WHERE token_hash = $1", [hashToken(token)]);
 }
 
+async function deleteUserSessions(pool, usuarioId) {
+  await pool.query("DELETE FROM usuarios.sesiones WHERE usuario_id = $1", [usuarioId]);
+}
+
 function cookieOptions(expiresAt) {
+  const isDev = process.env.NODE_ENV !== "production";
   const options = {
     httpOnly: true,
-    secure: COOKIE_SECURE,
-    sameSite: COOKIE_SECURE ? "none" : "lax",
+    secure: !isDev,
+    sameSite: isDev ? "lax" : "none",
     path: "/",
   };
   if (expiresAt) {
@@ -68,6 +73,7 @@ module.exports = {
   createSession,
   findSession,
   revokeSession,
+  deleteUserSessions,
   setSessionCookie,
   clearSessionCookie,
 };

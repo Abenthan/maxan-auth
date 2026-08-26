@@ -7,8 +7,8 @@ Servicio central de autenticación (SSO) del ecosistema Maxan Sistemas. Login/re
 Actualizar **AGENTS.md** y **README.md** conforme avanza el desarrollo. El README es la fuente de verdad del proyecto.
 
 ## Estado actual (real)
-- `frontend/` — **Fase 3 completada**: React 19 + Vite 8 + TS 6 + Tailwind CSS 4 + react-router-dom v7 + axios. Páginas Login/Register (card minimal marca Maxan), Home con estado de sesión, `AuthContext` (sesión en mount vía `/api/auth/session` con `credentials: include`, login/logout, JWT en localStorage), manejo de `?app`/`?redirect` para SSO. `src/lib/api.ts` (axios base `/api` + `withCredentials`). Dockerfile (prod nginx + dev Vite), nginx.conf (proxy `/api` → `auth-backend:3006`) y `vite.config.ts` (plugin tailwind, proxy `/api`, puerto dev 5175).
-- `Backend/` — Auth SSO **funcional** (Fase 2): Express 5 + `pg` + `bcrypt` + `jsonwebtoken` + `cookie-parser`. `src/index.js` (servidor, `GET /health`, seed "Cliente Tienda" al arrancar, `app.locals.pool`), `src/config/{db,auth}.js`, `src/middleware/auth.js` (`authenticate`/`authorize` idénticos al ERP), `src/routes/auth.js` + `src/controllers/authController.js` (8 endpoints), `src/services/sessions.js` (sesiones sha256 + cookies httpOnly), `src/seed/{permisos,tienda}.js`. Backend en puerto 3006.
+- `frontend/` — **Fase 3 + Fase 4 SSO completadas**: React 19 + Vite 8 + TS 6 + Tailwind CSS 4 + react-router-dom v7 + axios. Páginas Login/Register (card minimal marca Maxan), Home con estado de sesión, `AuthContext` (sesión en mount vía `/api/auth/session` con `credentials: include`, login retorna `{ token, user }` para SSO redirect, logout, JWT en localStorage), manejo de `?app`/`?redirect` para SSO. `src/lib/api.ts` (axios base `/api` + `withCredentials`). Dockerfile (prod nginx + dev Vite), nginx.conf (proxy `/api` → `auth-backend:3006`) y `vite.config.ts` (plugin tailwind, proxy `/api`, puerto dev 5175).
+- `Backend/` — Auth SSO **funcional** (Fase 2): Express 5 + `pg` + `bcrypt` + `jsonwebtoken` + `cookie-parser`. `src/index.js` (servidor, `GET /health`, seed "Cliente Tienda" al arrancar, `app.locals.pool`), `src/config/{db,auth}.js`, `src/middleware/auth.js` (`authenticate`/`authorize` idénticos al ERP), `src/routes/auth.js` + `src/controllers/authController.js` (8 endpoints), `src/services/sessions.js` (sesiones sha256 + cookies httpOnly, `sameSite: "lax"` en dev / `"none"` en prod). Backend en puerto 3006.
 - `db/` — `01_sesiones.sql` (tabla `usuarios.sesiones`) **aplicada** contra `maxan_db_dev` y contra la BD prod del ERP (`maxan_erp`).
 - **Producción desplegada y verificada (2026-08-07)**: `auth.maxansistemas.com` activo. Backend container healthy (healthcheck interno + `/health` con `db: connected` vía nginx), frontend nginx en `127.0.0.1:8081` (Caddy). Verificado: `GET /api/auth/check-first-run` → 200, `GET /api/auth/session` sin cookie → 401, **login real desde el navegador OK**. Backup pre-deploy: `~/backups/maxan-auth/auth_pre_20260807_094059.dump`.
 - `README v1.md` — Versión anterior, obsoleta; la fuente es `README.md`.
@@ -67,14 +67,16 @@ Sigue el patrón de **maxan-erp** (dos compose: dev y prod). La BD es compartida
 
 ## Arquitectura SSO
 - Auth emite JWT firmados con el **mismo `JWT_SECRET`** de producción del ERP → el ERP valida tokens sin cambios en su middleware.
-- Sesión centralizada vía **cookie httpOnly en `.maxansistemas.com`** (`Secure`, `SameSite=None`) → un login/logout vale para todas las apps.
+- **Producción**: sesión centralizada vía **cookie httpOnly en `.maxansistemas.com`** (`Secure`, `SameSite=None`) → un login/logout vale para todas las apps.
+- **Desarrollo**: cookie `sameSite: "lax"` + `secure: false` (HTTP). JWT se pasa via `?token=` en la URL al redirigir al ERP (evita problemas cross-origin con cookies en dev).
 - Misma **PostgreSQL del ERP**, schema `usuarios` → sin duplicación de datos.
 
 ### Flujo de login (SSO por redirect)
 1. SPA del ERP sin sesión → redirige a `auth.maxansistemas.com/login?app=erp&redirect=...`.
-2. Auth valida credenciales → setea cookie de sesión → redirige a la app original.
-3. La app llama `auth.maxansistemas.com/api/auth/session` con `credentials: include` → recibe JWT + perfil (mismo formato que el ERP) → lo guarda en localStorage y opera igual que hoy.
-4. Cada request del ERP sigue validando el JWT con su middleware `authenticate` (sin cambios).
+2. Auth valida credenciales → setea cookie de sesión → redirige a la app original **con `?token=<jwt>` en la URL**.
+3. La app extrae el JWT de la URL → lo guarda en localStorage → valida con `/api/auth/me` (Bearer) → logueado.
+4. Visitas futuras: token en localStorage → valida con `/api/auth/me` directamente (sin cookie cross-origin).
+5. Cada request del ERP sigue validando el JWT con su middleware `authenticate` (sin cambios).
 
 ## Referencia: autenticación actual del ERP (maxan-erp)
 Fuente de verdad del comportamiento a replicar: `D:\Desarrollos\maxan-erp\AGENTS.md`.
@@ -130,12 +132,12 @@ Fuente de verdad del comportamiento a replicar: `D:\Desarrollos\maxan-erp\AGENTS
 - **Estado**: Producción **DESPLEGADA y verificada** (2026-08-07) — `auth.maxansistemas.com` activo, `/health` OK (BD conectada), `check-first-run` 200, `session` 401 sin cookie, login real en navegador OK. Backend y Frontend Fase 2/3 completados. Git: ramas **`main`** (producción) y **`develop`** (pruebas) pusheadas en `github.com/Abenthan/maxan-auth`; maxan-erp pusheado (`a04aafe`: red `maxan_shared` + deploy + puerto dev). `deploy.sh` robusto (grep de `.env.prod`, backup, pull ff-only, health check real).
 - **Infra producción**: red `maxan_shared` creada; `maxan_db` (postgres del ERP) en ella; auth-backend conecta por DNS `maxan_db:5432`. `~/maxan-auth/.env.prod` con `JWT_SECRET` real **idéntico** al de `~/maxan-erp/.env` (ambos actualizados; los usuarios del ERP re-loguean una vez). Migración `01_sesiones.sql` aplicada en prod. Frontend expone `127.0.0.1:8081` (Caddy).
 - **Usuario de prueba creado en dev**: `cliente.prueba@test.com` / `secreto123` (empresa "Clientes Web", rol "Cliente Tienda", permisos `tienda.perfil`, `tienda.pedidos`).
-- **Detalles clave**: el backend requiere `app.locals.pool` (seteado en `index.js`); `trust proxy` habilitado (headers X-Forwarded de Caddy+nginx); cookie prod = `Secure` + `SameSite=None` + dominio `.maxansistemas.com` (`sameSite: "lax"` en dev).
+- **Detalles clave**: el backend requiere `app.locals.pool` (seteado en `index.js`); `trust proxy` habilitado (headers X-Forwarded de Caddy+nginx); cookie prod = `Secure` + `SameSite=None` + dominio `.maxansistemas.com`; cookie dev = `secure: false` + `sameSite: "lax"` (HTTP). Login retorna `{ token, user }` para que Login.tsx pueda pasarlo en la URL de redirect.
 - **Pendientes**:
-  1. Fase 4 — Integración ERP **implementada en maxan-erp (rama `develop`, flag OFF por defecto)**: `frontend/src/lib/authSso.ts`, `AuthContext` (restaura sesión vía `auth.../api/auth/session`, logout revoca cookie), `Login.tsx` (redirige a auth), interceptor 401 (`lib/api.ts`), `vite-env.d.ts`, `.env.example`. Backend ERP **sin cambios**. Falta: probar con `VITE_AUTH_DELEGATED=true` contra auth local y prod, y activar el flag en el build de producción. Dev listo: auth `.env.dev` CORS ya incluye `http://localhost:5173` (ERP dev).
+  1. ~~Fase 4 — Integración ERP~~ **FUNCIONAL EN DEV** (2026-08-26): SSO redirect flow con token-via-URL verificado. Cookie `sameSite: "lax"` en dev. Falta: probar en producción (HTTPS, cookie `SameSite=None` + `Secure`), activar `VITE_AUTH_DELEGATED=true` en build de producción.
   2. Fase 3/Tienda — conectar `/tienda` en web corporativa, Navbar con login opcional, registro de clientes.
   3. Caddyfile servidor: `hotelbot.maxansistemas.com → 3005` (pendiente manual).
-- **Envío del JWT**: en `credentials` de cookie, nunca en query string (evita fugas en logs/referer).
+- **Envío del JWT**: en dev se pasa via `?token=` en la URL (query param, no fragment). En prod se usa cookie httpOnly. El token en URL se limpia inmediatamente con `history.replaceState`.
 
 ## Comandos de desarrollo
 ```bash
@@ -149,3 +151,14 @@ cd frontend && npm run dev
 # Producción
 bash deploy.sh
 ```
+
+## Notas de desarrollo (SSO dev ERP ↔ auth)
+
+- **Importante**: en dev, el ERP se levanta en el host (`npm run dev` en maxan-erp) y auth **solo con Docker** (`docker compose -f docker-compose.dev.yml --env-file .env.dev up`). **NO** ejecutar `npm run dev` del backend/frontend de auth en el host: esos procesos escuchan en `:3006`/`:5175` por IPv6 y secuestran los puertos de los contenedores (causa de 500/502/loop SSO). Verificado: matando el hijo `node` basta, los padres `npm`/`nodemon` respawnean; hay que matar todo el árbol.
+- **Mismo-origen en dev (Fase 4 ERP)**: en `maxan-erp/frontend`:
+  - `vite.config.ts` agrega proxy `/auth-sso` → `http://127.0.0.1:3006` (rewrite quita el prefijo).
+  - `src/lib/authSso.ts` usa `AUTH_API_BASE = (VITE_AUTH_DELEGATED && DEV) ? "/auth-sso" : AUTH_URL` para `fetchAuthSession`/`authLogout`. La página de login (navegación completa) sigue usando `AUTH_URL` (`http://localhost:5175` en dev).
+  - Esto evita el bloqueo de cookies cross-origen del navegador real (dev): el flujo completo queda validado con e2e headless (Edge y Chrome): login → cookie `maxan_session` → `session 200` → ERP logueado, sin loop.
+  - Tras tocar `vite.config.ts` del ERP hay que reiniciar su Vite (no es hot-reload).
+- **Fix redirect loop (2026-08-26)**: el flujo SSO original (cookie cross-origin) fallaba en dev porque Chrome rechaza `SameSite=None` sin `Secure` en HTTP. Solución: auth `Login.tsx` pasa JWT via `?token=` en URL al redirigir al ERP. ERP `AuthContext` extrae token de URL (Effect 1) y valida con `/auth/me` (Effect 3). La cookie sigue usándose como fallback en prod (Effect 2).
+- Login de prueba dev (auth): `Abenthan` / `Maxan:0102`.
