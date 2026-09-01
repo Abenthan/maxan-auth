@@ -9,7 +9,7 @@ Actualizar **AGENTS.md** y **README.md** conforme avanza el desarrollo. El READM
 ## Estado actual (real)
 - `frontend/` — **Fase 3 + Fase 4 SSO completadas**: React 19 + Vite 8 + TS 6 + Tailwind CSS 4 + react-router-dom v7 + axios. Páginas Login/Register (card minimal marca Maxan), Home con estado de sesión, `AuthContext` (sesión en mount vía `/api/auth/session` con `credentials: include`, login retorna `{ token, user }` para SSO redirect, logout, JWT en localStorage), manejo de `?app`/`?redirect` para SSO. `src/lib/api.ts` (axios base `/api` + `withCredentials`). Dockerfile (prod nginx + dev Vite), nginx.conf (proxy `/api` → `auth-backend:3006`) y `vite.config.ts` (plugin tailwind, proxy `/api`, puerto dev 5175).
 - `Backend/` — Auth SSO **funcional** (Fase 2): Express 5 + `pg` + `bcrypt` + `jsonwebtoken` + `cookie-parser`. `src/index.js` (servidor, `GET /health`, seed "Cliente Tienda" al arrancar, `app.locals.pool`), `src/config/{db,auth}.js`, `src/middleware/auth.js` (`authenticate`/`authorize` idénticos al ERP), `src/routes/auth.js` + `src/controllers/authController.js` (8 endpoints), `src/services/sessions.js` (sesiones sha256 + cookies httpOnly, `sameSite: "lax"` en dev / `"none"` en prod). Backend en puerto 3006.
-- `db/` — `01_sesiones.sql` (tabla `usuarios.sesiones`) **aplicada** contra `maxan_db_dev` y contra la BD prod del ERP (`maxan_erp`).
+- `db/` — ~~`01_sesiones.sql`~~ **eliminado**: centralizado en el repo `maxan-db`. La tabla `usuarios.sesiones` está incluida en `../maxan-db/init/` (schema `01_usuarios.sql`) y en el seed. Aplicada contra `maxan_db_dev` y contra la BD prod del ERP (`maxan_erp`).
 - **Producción desplegada y verificada (2026-08-07)**: `auth.maxansistemas.com` activo. Backend container healthy (healthcheck interno + `/health` con `db: connected` vía nginx), frontend nginx en `127.0.0.1:8081` (Caddy). Verificado: `GET /api/auth/check-first-run` → 200, `GET /api/auth/session` sin cookie → 401, **login real desde el navegador OK**. Backup pre-deploy: `~/backups/maxan-auth/auth_pre_20260807_094059.dump`.
 - `README v1.md` — Versión anterior, obsoleta; la fuente es `README.md`.
 - `deploy.sh` — Deploy en servidor endurecido: valida compose (exige `JWT_SECRET`), backup BD (`pg_dump` de `maxan_db`), `git pull --ff-only`, crea red si falta, `up --build`, health check real vía `/health` con rollback sugerido. Lee `.env.prod` con `grep` (nunca `source`, evita errores con valores con caracteres especiales).
@@ -50,6 +50,8 @@ Actualizar **AGENTS.md** y **README.md** conforme avanza el desarrollo. El READM
 
 Sigue el patrón de **maxan-erp** (dos compose: dev y prod). La BD es compartida con el ERP → auth **no** levanta postgres propio.
 
+> **Esquema centralizado**: la BD compartida del ecosistema (schemas, sesiones, seed) proviene del repo **`github.com/Abenthan/maxan-db`** (`/init` y `/seeds`), no de `db/` de ningún app. Este repo ya no trae carpeta `db/`.
+
 | Archivo | Uso | Servicios |
 |---|---|---|
 | `docker-compose.dev.yml` | Desarrollo (`--env-file .env.dev`) | `auth-backend` (nodemon, bind mount) + `auth-frontend` (Vite HMR) |
@@ -77,6 +79,28 @@ Sigue el patrón de **maxan-erp** (dos compose: dev y prod). La BD es compartida
 3. La app extrae el JWT de la URL → lo guarda en localStorage → valida con `/api/auth/me` (Bearer) → logueado.
 4. Visitas futuras: token en localStorage → valida con `/api/auth/me` directamente (sin cookie cross-origin).
 5. Cada request del ERP sigue validando el JWT con su middleware `authenticate` (sin cambios).
+
+### ⚠️ Estado de producción del redirect (2026-08)
+**`maxan-auth` SÍ está desplegado y `auth.maxansistemas.com` es funcional.** Sin embargo, al entrar a `erp.maxansistemas.com` **todavía NO se redirige a auth**: el ERP usa su login propio. Esto es **esperado**: el redirect lo decide el **ERP** (lado cliente), no auth.
+
+#### Por qué no redirige aún
+El ERP solo delega a auth cuando su build de producción compila con `VITE_AUTH_DELEGATED=true` (`frontend/src/lib/authSso.ts`). Si ese flag no está `true` en el `.env` que genera el build desplegado, el ERP nunca llama a `redirectToAuthLogin()` y usa su `pages/Login.tsx` local. Desplegar auth no basta.
+
+#### Cómo activar el redirect en producción (chequeo lado ERP)
+1. En `~/maxan-erp` verificar/poner en el `.env` del frontend (build de producción):
+   ```
+   VITE_AUTH_DELEGATED=true
+   VITE_AUTH_URL=https://auth.maxansistemas.com
+   ```
+2. Rebuild + redeploy del frontend ERP: `cd ~/maxan-erp && bash deploy.sh`.
+3. Auth no necesita cambios para el redirect (ya responde en `auth.maxansistemas.com`).
+
+#### Verificación rápida del lado auth (que todo esté OK)
+- `GET https://auth.maxansistemas.com/health` → `{"status":"ok","db":"connected"}`.
+- `GET https://auth.maxansistemas.com/api/auth/check-first-run` → 200.
+- `GET https://auth.maxansistemas.com/api/auth/session` sin cookie → 401 (correcto).
+- Login real en `https://auth.maxansistemas.com/login` → OK.
+- `~/maxan-auth/.env.prod`: `JWT_SECRET` idéntico al de `~/maxan-erp/.env`; `COOKIE_DOMAIN=.maxansistemas.com`; `CORS_ORIGINS` incluye `https://erp.maxansistemas.com`; `DB_*` apuntando a `maxan_db:5432` (red `maxan_shared`).
 
 ## Referencia: autenticación actual del ERP (maxan-erp)
 Fuente de verdad del comportamiento a replicar: `D:\Desarrollos\maxan-erp\AGENTS.md`.
@@ -134,7 +158,7 @@ Fuente de verdad del comportamiento a replicar: `D:\Desarrollos\maxan-erp\AGENTS
 - **Usuario de prueba creado en dev**: `cliente.prueba@test.com` / `secreto123` (empresa "Clientes Web", rol "Cliente Tienda", permisos `tienda.perfil`, `tienda.pedidos`).
 - **Detalles clave**: el backend requiere `app.locals.pool` (seteado en `index.js`); `trust proxy` habilitado (headers X-Forwarded de Caddy+nginx); cookie prod = `Secure` + `SameSite=None` + dominio `.maxansistemas.com`; cookie dev = `secure: false` + `sameSite: "lax"` (HTTP). Login retorna `{ token, user }` para que Login.tsx pueda pasarlo en la URL de redirect.
 - **Pendientes**:
-  1. ~~Fase 4 — Integración ERP~~ **FUNCIONAL EN DEV** (2026-08-26): SSO redirect flow con token-via-URL verificado. Cookie `sameSite: "lax"` en dev. Falta: probar en producción (HTTPS, cookie `SameSite=None` + `Secure`), activar `VITE_AUTH_DELEGATED=true` en build de producción.
+  1. ~~Fase 4 — Integración ERP~~ **FUNCIONAL EN DEV** (2026-08-26): SSO redirect flow con token-via-URL verificado. Cookie `sameSite: "lax"` en dev. **En producción el redirect aún NO está activo** (el ERP usa su login propio mientras su build no tenga `VITE_AUTH_DELEGATED=true`). Falta: activar `VITE_AUTH_DELEGATED=true` en el build de producción del ERP (`~/maxan-erp`) + probar en HTTPS/cookie `SameSite=None` + `Secure`.
   2. Fase 3/Tienda — conectar `/tienda` en web corporativa, Navbar con login opcional, registro de clientes.
   3. Caddyfile servidor: `hotelbot.maxansistemas.com → 3005` (pendiente manual).
 - **Envío del JWT**: en dev se pasa via `?token=` en la URL (query param, no fragment). En prod se usa cookie httpOnly. El token en URL se limpia inmediatamente con `history.replaceState`.
