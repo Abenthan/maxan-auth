@@ -1,29 +1,44 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import Logo from '../components/Logo'
+import PasswordField from '../components/PasswordField'
 import { useAuth } from '../context/AuthContext'
 import { errorMessage } from '../lib/api'
+import { authLink, readAuthContext, redirectWithToken } from '../lib/redirect'
+import { usePageMeta } from '../lib/seo'
 
 export default function Login() {
   const { login, user, token, loading } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const redirect = searchParams.get('redirect')
-  const app = searchParams.get('app')
+  const { app, redirect } = readAuthContext(searchParams)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const errorRef = useRef<HTMLParagraphElement>(null)
   const registered = searchParams.get('registered') === '1'
+  const passwordReset = searchParams.get('reset') === '1'
+  const passwordChanged = searchParams.get('changed') === '1'
+  const errorId = 'login-error'
+
+  usePageMeta({
+    title: 'Iniciar sesión — Maxan Sistemas',
+    description: 'Accede con tu cuenta de Maxan Sistemas al ERP, la tienda y los servicios.',
+    path: '/login',
+  })
 
   useEffect(() => {
     if (!loading && user && token) {
-      if (redirect) {
-        const sep = redirect.includes('?') ? '&' : '?'
-        window.location.href = `${redirect}${sep}token=${token}`
-      } else navigate('/')
+      if (redirect) window.location.assign(redirectWithToken(redirect, token))
+      else navigate('/')
     }
   }, [loading, user, token, redirect, navigate])
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus()
+  }, [error])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -31,10 +46,8 @@ export default function Login() {
     setSubmitting(true)
     try {
       const { token: loginToken } = await login(username.trim(), password)
-      if (redirect) {
-        const sep = redirect.includes('?') ? '&' : '?'
-        window.location.href = `${redirect}${sep}token=${loginToken}`
-      } else navigate('/')
+      if (redirect) window.location.assign(redirectWithToken(redirect, loginToken))
+      else navigate('/')
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -43,64 +56,104 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-brand-100 via-slate-50 to-brand-50 p-4">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-maxan-primary-soft via-maxan-bg to-maxan-bg px-4 py-12">
       <div className="w-full max-w-md">
-        <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Maxan Sistemas</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {app ? `Acceso para ${app}` : 'Inicia sesión en tu cuenta'}
+        <div className="card p-8 shadow-maxan-md sm:p-10">
+          <Link
+            to="/"
+            aria-label="Maxan Sistemas, inicio"
+            className="inline-flex min-h-11 items-center rounded-maxan-sm"
+          >
+            <Logo className="h-10 w-auto" />
+          </Link>
+          <h1 className="mt-6 text-2xl font-bold tracking-tight text-maxan-navy">Iniciar sesión</h1>
+          <p className="mt-2 text-sm text-maxan-text-secondary">
+            {app ? `Acceso para ${app}` : 'Entra con tu cuenta de Maxan Sistemas'}
           </p>
-        </div>
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-200 p-8">
+
           {registered && (
-            <div className="mb-4 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-700">
+            <div
+              role="status"
+              className="mt-6 rounded-maxan-md border border-maxan-success bg-maxan-surface px-4 py-3 text-sm font-medium text-maxan-success"
+            >
               Registro exitoso. Ya puedes iniciar sesión.
             </div>
           )}
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {passwordReset && (
+            <div
+              role="status"
+              className="mt-6 rounded-maxan-md border border-maxan-success bg-maxan-surface px-4 py-3 text-sm font-medium text-maxan-success"
+            >
+              Contraseña actualizada. Inicia sesión con tu nueva contraseña.
+            </div>
+          )}
+          {passwordChanged && (
+            <div
+              role="status"
+              className="mt-6 rounded-maxan-md border border-maxan-success bg-maxan-surface px-4 py-3 text-sm font-medium text-maxan-success"
+            >
+              Contraseña cambiada. Por seguridad, inicia sesión de nuevo.
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="mt-6 space-y-5">
             <div>
-              <label htmlFor="username" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="username" className="field-label">
                 Usuario o correo
               </label>
               <input
                 id="username"
+                name="username"
                 type="text"
                 autoComplete="username"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                aria-invalid={Boolean(error) || undefined}
+                aria-describedby={error ? errorId : undefined}
+                className="field-input"
               />
             </div>
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1">
-                Contraseña
-              </label>
-              <input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-              />
+            <PasswordField
+              id="password"
+              name="password"
+              label="Contraseña"
+              autoComplete="current-password"
+              value={password}
+              onChange={setPassword}
+              invalid={Boolean(error)}
+              describedBy={error ? errorId : undefined}
+            />
+            <div className="-mt-3 text-right">
+              <Link
+                to={authLink('/forgot-password', { app, redirect })}
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-maxan-primary hover:underline"
+              >
+                ¿Olvidaste tu contraseña?
+              </Link>
             </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-medium py-2 text-sm transition-colors"
-            >
+            {error && (
+              <p
+                id={errorId}
+                ref={errorRef}
+                role="alert"
+                tabIndex={-1}
+                className="rounded-maxan-md border border-maxan-danger bg-maxan-surface px-4 py-3 text-sm font-medium text-maxan-danger focus:outline-none focus:ring-2 focus:ring-maxan-danger"
+              >
+                {error}
+              </p>
+            )}
+            <button type="submit" disabled={submitting} className="btn btn-primary w-full">
               {submitting ? 'Ingresando…' : 'Iniciar sesión'}
             </button>
           </form>
-          <p className="mt-4 text-center text-sm text-slate-500">
-            ¿No tienes cuenta?{' '}
-            <Link to="/register" className="text-brand-600 hover:underline font-medium">
-              Créate una cuenta
+
+          <div className="mt-6 border-t border-maxan-border pt-6">
+            <p className="text-center text-sm text-maxan-text-secondary">¿No tienes cuenta?</p>
+            <Link to={authLink('/register', { app, redirect })} className="btn btn-secondary mt-3 w-full">
+              Crear cuenta
             </Link>
-          </p>
+          </div>
         </div>
       </div>
     </div>

@@ -7,7 +7,7 @@ Servicio central de autenticación (SSO) del ecosistema Maxan Sistemas. Login/re
 Actualizar **AGENTS.md** y **README.md** conforme avanza el desarrollo. El README es la fuente de verdad del proyecto.
 
 ## Estado actual (real)
-- `frontend/` — **Fase 3 + Fase 4 SSO completadas**: React 19 + Vite 8 + TS 6 + Tailwind CSS 4 + react-router-dom v7 + axios. Páginas Login/Register (card minimal marca Maxan), Home con estado de sesión, `AuthContext` (sesión en mount vía `/api/auth/session` con `credentials: include`, login retorna `{ token, user }` para SSO redirect, logout, JWT en localStorage), manejo de `?app`/`?redirect` para SSO. `src/lib/api.ts` (axios base `/api` + `withCredentials`). Dockerfile (prod nginx + dev Vite), nginx.conf (proxy `/api` → `auth-backend:3006`) y `vite.config.ts` (plugin tailwind, proxy `/api`, puerto dev 5175).
+- `frontend/` — **Fase 3 + Fase 4 SSO completadas, sistema de diseño WP-20 y recuperación/cambio de contraseña WP-21 (implementado; pendiente prueba en navegador y despliegue)**: React 19 + Vite 8 + TS 6 + Tailwind CSS 4 + react-router-dom v7 + axios. Tokens `@theme --maxan-*` (sin `brand-*`), DM Sans, logo/favicons oficiales, componentes `.btn/.field/.card/.badge`, shell con skip link y `<main id="contenido">`, `lang="es-CO"`, ruta 404 propia con `noindex`, metadata/OG/manifest, `usePageMeta` (`src/lib/seo.ts`) y Home de cuenta con enlaces a ERP/tienda/web. Páginas Login/Register con `AuthContext` (sesión en mount vía `/api/auth/session` con `credentials: include`, login retorna `{ token, user }` para SSO redirect, logout, JWT en localStorage), manejo de `?app`/`?redirect` para SSO (allowlist en `src/lib/redirect.ts`, contexto conservado entre login y registro), errores accesibles con foco, mostrar/ocultar contraseña y targets de 44 px. `src/lib/api.ts` (axios base `/api` + `withCredentials`). Dockerfile (prod nginx + dev Vite), nginx.conf (proxy `/api` → `auth-backend:3006`; rutas válidas con 200 y ruta desconocida con **404 real**) y `vite.config.ts` (plugin tailwind, proxy `/api`, puerto dev 5175).
 - `Backend/` — Auth SSO **funcional** (Fase 2): Express 5 + `pg` + `bcrypt` + `jsonwebtoken` + `cookie-parser`. `src/index.js` (servidor, `GET /health`, seed "Cliente Tienda" al arrancar, `app.locals.pool`), `src/config/{db,auth}.js`, `src/middleware/auth.js` (`authenticate`/`authorize` idénticos al ERP), `src/routes/auth.js` + `src/controllers/authController.js` (8 endpoints), `src/services/sessions.js` (sesiones sha256 + cookies httpOnly, `sameSite: "lax"` en dev / `"none"` en prod). Backend en puerto 3006.
 - `db/` — ~~`01_sesiones.sql`~~ **eliminado**: centralizado en el repo `maxan-db`. La tabla `usuarios.sesiones` está incluida en `../maxan-db/init/` (schema `01_usuarios.sql`) y en el seed. Aplicada contra `maxan_db_dev` y contra la BD prod del ERP (`maxan_erp`).
 - **Producción desplegada y verificada (2026-08-07)**: `auth.maxansistemas.com` activo. Backend container healthy (healthcheck interno + `/health` con `db: connected` vía nginx), frontend nginx en `127.0.0.1:8081` (Caddy). Verificado: `GET /api/auth/check-first-run` → 200, `GET /api/auth/session` sin cookie → 401, **login real desde el navegador OK**. Backup pre-deploy: `~/backups/maxan-auth/auth_pre_20260807_094059.dump`.
@@ -65,7 +65,7 @@ Sigue el patrón de **maxan-erp** (dos compose: dev y prod). La BD es compartida
 
 **Contenedores**: `maxan-auth-backend[-dev]`, `maxan-auth-frontend[-dev]`. Backend interno en 3006 (no expuesto en prod); frontend expone 8081 (Caddy) en prod y **5175** en dev (Vite HMR, puerto único del ecosistema para evitar choque con ERP 5173, Bekko 5174 y web 5176).
 
-**Dockerfiles**: backend prod multi-stage `node:20-alpine` (no-root, healthcheck `/health`), backend dev `node:20-alpine` + nodemon; frontend prod builder node → `nginx:alpine` + `nginx.conf` (proxy `/api/` → `http://auth-backend:3006/api/`, SPA fallback), frontend dev Vite con HMR. `.dockerignore` en ambos.
+**Dockerfiles**: backend prod multi-stage `node:20-alpine` (no-root, healthcheck `/health`), backend dev `node:20-alpine` + nodemon; frontend prod builder node → `nginx:alpine` + `nginx.conf` (proxy `/api/` → `http://auth-backend:3006/api/`; `/`, `/login` y `/register` sirven la SPA con 200 y las rutas desconocidas devuelven **404 real** sin afectar `/api/` ni `/health`), frontend dev Vite con HMR. `.dockerignore` en ambos.
 
 ## Arquitectura SSO
 - Auth emite JWT firmados con el **mismo `JWT_SECRET`** de producción del ERP → el ERP valida tokens sin cambios en su middleware.
@@ -132,7 +132,11 @@ Fuente de verdad del comportamiento a replicar: `D:\Desarrollos\maxan-erp\AGENTS
 | `GET` | `/api/auth/session` | Cookie | Con la cookie válida, refresca JWT y devuelve token + user |
 | `POST` | `/api/auth/logout` | Cookie | Revoca sesión en `usuarios.sesiones` + borra cookie (logout global) |
 | `GET` | `/api/auth/me` | Bearer JWT | Datos del usuario autenticado |
-| `POST` | `/api/auth/change-password` | Bearer JWT | Cambiar contraseña |
+| `POST` | `/api/auth/change-password` | Bearer JWT | Cambiar contraseña (revoca sesiones y pide re-login) |
+| `POST` | `/api/auth/forgot-password` | Público | Enlace de recuperación por SMTP (respuesta genérica, cooldown, rate limit) |
+| `POST` | `/api/auth/reset-password` | Público (token) | Reset con token de un solo uso (SHA-256 en `usuarios.password_reset_tokens`, 30 min) |
+
+WP-21 (registro reforzado + recuperación/cambio): registro exige `password_confirm` y `acepta_datos`; pantallas `/forgot-password`, `/reset-password` (token en fragmento `#token=`, no llega a logs) y `/change-password`. Limitación conocida: los JWT ya emitidos al ERP siguen válidos hasta 8 h tras un cambio/reset; revocarlos exige cambios en el middleware del ERP.
 | `GET` | `/api/auth/check-first-run` | Público | ¿Existen usuarios? (onboarding inicial) |
 | `POST` | `/api/auth/seed-admin` | Público | Crear admin inicial; **solo si no existen usuarios**, si existen → **409** |
 | `GET` | `/health` | Público | Healthcheck con conexión a BD |

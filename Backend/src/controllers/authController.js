@@ -3,6 +3,16 @@ const jwt = require("jsonwebtoken");
 const { JWT_SECRET, JWT_EXPIRES_IN, COOKIE_NAME } = require("../config/auth");
 const { seedPermisos } = require("../seed/permisos");
 const { seedPermisosTienda, ensureEmpresaClientesWeb } = require("../seed/tienda");
+const { passwordError, passwordsMatch } = require("../lib/password");
+const { safeRedirect, safeApp } = require("../lib/authContext");
+const { sendPasswordResetEmail } = require("../services/mail");
+const {
+  cleanupExpiredPasswordResetTokens,
+  canRequestPasswordReset,
+  createPasswordResetToken,
+  consumePasswordResetToken,
+  buildPasswordResetUrl,
+} = require("../services/passwordReset");
 const {
   buildTokenPayload,
   createSession,
@@ -12,6 +22,10 @@ const {
   setSessionCookie,
   clearSessionCookie,
 } = require("../services/sessions");
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const FORGOT_PASSWORD_MESSAGE =
+  "Si existe una cuenta con ese correo, recibirás un enlace para restablecer tu contraseña.";
 
 function getPool(req) {
   return req.app.locals.pool;
@@ -96,16 +110,27 @@ async function login(req, res) {
 async function register(req, res) {
   const pool = getPool(req);
   try {
-    const { nombres, apellidos, email, password } = req.body;
-    if (!nombres || !apellidos || !email || !password) {
+    const { nombres, apellidos, email, password, password_confirm, acepta_datos } = req.body;
+    if (!nombres || !apellidos || !email || !password || !password_confirm) {
       return res.status(400).json({ error: "Todos los campos son requeridos" });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ error: "La contraseña debe tener al menos 6 caracteres" });
+    if (acepta_datos !== true) {
+      return res.status(400).json({ error: "Debes aceptar el tratamiento de tus datos personales" });
+    }
+
+    const passwordValidation = passwordError(password);
+    if (passwordValidation) {
+      return res.status(400).json({ error: passwordValidation });
+    }
+    if (!passwordsMatch(password, password_confirm)) {
+      return res.status(400).json({ error: "Las contraseñas no coinciden" });
     }
 
     const username = email.trim().toLowerCase();
     const emailNormalizado = username;
+    if (!EMAIL_RE.test(emailNormalizado)) {
+      return res.status(400).json({ error: "Ingresa un correo electrónico válido" });
+    }
 
     const existe = await pool.query(
       "SELECT id FROM usuarios.usuarios WHERE username = $1 OR email = $2",
@@ -242,12 +267,17 @@ async function me(req, res) {
 async function changePassword(req, res) {
   const pool = getPool(req);
   try {
-    const { password_actual, password_nueva } = req.body;
-    if (!password_actual || !password_nueva) {
-      return res.status(400).json({ error: "Contraseña actual y nueva son requeridas" });
+    const { password_actual, password_nueva, password_nueva_confirmacion } = req.body;
+    if (!password_actual || !password_nueva || !password_nueva_confirmacion) {
+      return res.status(400).json({ error: "Contraseña actual, nueva y confirmación son requeridas" });
     }
-    if (password_nueva.length < 6) {
-      return res.status(400).json({ error: "La nueva contraseña debe tener al menos 6 caracteres" });
+
+    const passwordValidation = passwordError(password_nueva);
+    if (passwordValidation) {
+      return res.status(400).json({ error: passwordValidation });
+    }
+    if (!passwordsMatch(password_nueva, password_nueva_confirmacion)) {
+      return res.status(400).json({ error: "Las contraseñas nuevas no coinciden" });
     }
 
     const userResult = await pool.query("SELECT password_hash FROM usuarios.usuarios WHERE id = $1", [req.user.id]);
@@ -261,11 +291,121 @@ async function changePassword(req, res) {
     }
 
     const password_hash = await bcrypt.hash(password_nueva, 10);
-    await pool.query("UPDATE usuarios.usuarios SET password_hash = $1 WHERE id = $2", [password_hash, req.user.id]);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("UPDATE usuarios.usuarios SET password_hash = $1 WHERE id = $2", [password_hash, req.user.id]);
+      await client.query("DELETE FROM usuarios.sesiones WHERE usuario_id = $1", [req.user.id]);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
 
-    res.json({ success: true, message: "Contraseña actualizada exitosamente" });
+    clearSessionCookie(res);
+    res.json({
+      success: true,
+      message: "Contraseña actualizada. Inicia sesión nuevamente.",
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+}
+
+async function forgotPassword(req, res) {
+  const pool = getPool(req);
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    if (!email) {
+      return res.status(400).json({ error: "Correo electrónico requerido" });
+    }
+    if (!EMAIL_RE.test(email)) {
+      return res.status(400).json({ error: "Ingresa un correo electrónico válido" });
+    }
+
+    await cleanupExpiredPasswordResetTokens(pool).catch((error) => {
+      console.error("No se pudieron limpiar tokens de recuperación expirados:", error.message);
+    });
+
+    const userResult = await pool.query(
+      `SELECT u.id, u.email, u.nombres
+       FROM usuarios.usuarios u
+       JOIN usuarios.empresas e ON e.id = u.empresa_id
+       WHERE lower(u.email) = $1 AND u.activo = true AND e.activa = true`,
+      [email]
+    );
+
+    if (userResult.rows.length === 0) {
+      return res.json({ success: true, message: FORGOT_PASSWORD_MESSAGE });
+    }
+
+    const user = userResult.rows[0];
+    const puedeSolicitar = await canRequestPasswordReset(pool, user.id);
+    if (!puedeSolicitar) {
+      return res.json({ success: true, message: FORGOT_PASSWORD_MESSAGE });
+    }
+
+    const { token } = await createPasswordResetToken(pool, user.id);
+    const resetUrl = buildPasswordResetUrl(token, {
+      app: safeApp(req.body.app),
+      redirect: safeRedirect(req.body.redirect),
+    });
+
+    try {
+      await sendPasswordResetEmail({
+        to: user.email,
+        nombre: user.nombres,
+        resetUrl,
+      });
+    } catch (error) {
+      console.error("No se pudo enviar el correo de recuperación:", error.message);
+    }
+
+    res.json({ success: true, message: FORGOT_PASSWORD_MESSAGE });
+  } catch (error) {
+    console.error("Error en forgot-password:", error.message);
+    res.status(500).json({ error: "No se pudo procesar la solicitud. Intenta de nuevo." });
+  }
+}
+
+async function resetPassword(req, res) {
+  const pool = getPool(req);
+  try {
+    const token = String(req.body.token || "").trim();
+    const { password, password_confirm } = req.body;
+
+    if (!token) {
+      return res.status(400).json({ error: "El enlace de recuperación no es válido. Solicita uno nuevo." });
+    }
+    if (!password || !password_confirm) {
+      return res.status(400).json({ error: "La nueva contraseña y su confirmación son requeridas" });
+    }
+
+    const passwordValidation = passwordError(password);
+    if (passwordValidation) {
+      return res.status(400).json({ error: passwordValidation });
+    }
+    if (!passwordsMatch(password, password_confirm)) {
+      return res.status(400).json({ error: "Las contraseñas no coinciden" });
+    }
+
+    const password_hash = await bcrypt.hash(password, 10);
+    const usuarioId = await consumePasswordResetToken(pool, token, password_hash);
+    if (!usuarioId) {
+      return res.status(400).json({
+        error: "El enlace de recuperación es inválido o expiró. Solicita uno nuevo.",
+      });
+    }
+
+    res.json({
+      success: true,
+      message: "Contraseña actualizada. Inicia sesión con tu nueva contraseña.",
+    });
+  } catch (error) {
+    console.error("Error en reset-password:", error.message);
+    res.status(500).json({ error: "No se pudo actualizar la contraseña. Intenta de nuevo." });
   }
 }
 
@@ -337,6 +477,8 @@ module.exports = {
   logout,
   me,
   changePassword,
+  forgotPassword,
+  resetPassword,
   checkFirstRun,
   seedAdmin,
 };

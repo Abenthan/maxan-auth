@@ -4,7 +4,9 @@ Servicio central de autenticación (SSO) del ecosistema Maxan Sistemas.
 
 Provee el login/registro único para **erp.maxansistemas.com**, **maxansistemas.com** (incluida la tienda `/tienda`) y cualquier aplicación futura, emitido desde el subdominio **auth.maxansistemas.com**.
 
-> **Estado (2026-08-07):** desplegado y verificado en producción — **auth.maxansistemas.com** activo (`/health` OK, login real OK). El backend de auth comparte la BD del ERP (schema `usuarios`) y el `JWT_SECRET` de producción.
+> **Estado (2026-11-04):** desplegado y verificado en producción — **auth.maxansistemas.com** activo (`/health` OK, login real OK). El backend de auth comparte la BD del ERP (schema `usuarios`) y el `JWT_SECRET` de producción.
+>
+> **Frontend (2026-11-04):** sistema de diseño Maxan adoptado — tokens `@theme --maxan-*`, DM Sans, logo/favicons oficiales, componentes `.btn/.field/.card/.badge`, shell con skip link y `<main>`, `lang="es-CO"`, 404 real en nginx, metadata/OG y Home con enlaces a ERP/tienda/web. Además, `redirect` está restringido a hosts del ecosistema (`src/lib/redirect.ts`), `app`/`redirect` se conservan entre login y registro, los errores son accesibles con foco, hay mostrar/ocultar contraseña, `autocomplete`/`name`, targets de 44 px y contraste corregido.
 
 ## Objetivo
 
@@ -87,18 +89,26 @@ maxan-auth/
 │   └── package.json
 ├── frontend/                      # Vite 8 + React 19 + TS 6 + Tailwind CSS 4 (Fase 3 completa)
 │   ├── src/
-│   │   ├── App.tsx                # Rutas: / (Home), /login, /register
+│   │   ├── App.tsx                # Skip link + <main> + rutas /, /login, /register, 404
 │   │   ├── main.tsx               # BrowserRouter + AuthProvider
-│   │   ├── index.css              # Tailwind CSS 4 + tema marca Maxan
+│   │   ├── index.css              # Tailwind 4 + tokens y componentes Maxan
+│   │   ├── components/
+│   │   │   ├── Logo.tsx           # Logo oficial del ecosistema
+│   │   │   └── PasswordField.tsx  # Mostrar/ocultar contraseña accesible
 │   │   ├── context/AuthContext.tsx# Sesión vía /api/auth/session, login/logout, JWT localStorage
-│   │   ├── lib/api.ts             # Axios base /api + withCredentials, tipos y helpers
+│   │   ├── lib/
+│   │   │   ├── api.ts             # Axios base /api + withCredentials, tipos y helpers
+│   │   │   ├── redirect.ts        # Allowlist SSO y contexto app/redirect
+│   │   │   └── seo.ts             # title, description, robots y canonical por ruta
 │   │   └── pages/
-│   │       ├── Home.tsx           # Estado de sesión + logout / CTA login-register
-│   │       ├── Login.tsx          # Card minimal, maneja ?app=?redirect= (SSO)
-│   │       └── Register.tsx       # Registro clientes de tienda (rol "Cliente Tienda")
+│   │       ├── Home.tsx           # Estado de sesión + enlaces ERP/tienda/web
+│   │       ├── Login.tsx          # Login SSO, maneja ?app=?redirect=
+│   │       ├── Register.tsx       # Registro clientes de tienda (rol "Cliente Tienda")
+│   │       └── NoEncontrada.tsx   # 404 con noindex y recuperación
+│   ├── public/                    # Logo, favicons, manifest y robots.txt
 │   ├── Dockerfile                 # Build → nginx:alpine (serve dist)
 │   ├── Dockerfile.dev             # Vite dev con HMR
-│   ├── nginx.conf                 # Proxy /api → http://auth-backend:3006
+│   ├── nginx.conf                 # Proxy /api + rutas válidas y 404 real
 │   ├── .dockerignore
 │   └── vite.config.ts             # Plugin tailwind, proxy dev /api → auth-backend (env VITE_API_PROXY), puerto 5175
 ├── db/
@@ -123,7 +133,9 @@ maxan-auth/
 | `GET` | `/api/auth/session` | Cookie | Con la cookie, devuelve JWT + user (roles, permisos, empresa) |
 | `POST` | `/api/auth/logout` | Cookie | Invalida la sesión (revoca en BD) y borra la cookie |
 | `GET` | `/api/auth/me` | Bearer JWT | Datos del usuario autenticado |
-| `POST` | `/api/auth/change-password` | Bearer JWT | Cambiar contraseña |
+| `POST` | `/api/auth/change-password` | Bearer JWT | Cambiar contraseña (valida actual y confirmación; revoca sesiones y pide re-login) |
+| `POST` | `/api/auth/forgot-password` | Público | Envía enlace de recuperación. Respuesta genérica (no revela cuentas). Cooldown 60 s, máx. 3 por 15 min por cuenta, rate limit por IP |
+| `POST` | `/api/auth/reset-password` | Público (token) | Cambia la contraseña con el token del correo. Token de un solo uso, 30 min, almacenado como SHA-256 |
 | `GET` | `/api/auth/check-first-run` | Público | ¿Existen usuarios? (para onboarding inicial) |
 | `POST` | `/api/auth/seed-admin` | Público | Crear admin inicial en producción |
 | `GET` | `/health` | Público | Healthcheck con conexión a BD |
@@ -151,7 +163,11 @@ Definidas en `.env.example` (plantilla), `.env.dev` (desarrollo) y `.env.prod` (
 | `JWT_EXPIRES_IN` | Duración del token (por defecto `8h`) |
 | `COOKIE_DOMAIN` | `.maxansistemas.com` |
 | `CORS_ORIGINS` | `https://erp.maxansistemas.com,https://maxansistemas.com` (con `credentials`) |
-| `PUBLIC_URL` | `https://auth.maxansistemas.com` |
+| `PUBLIC_URL` | `https://auth.maxansistemas.com` (base del enlace de recuperación) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Servidor SMTP (Brevo, Zoho, Gmail, Resend SMTP...). Obligatorios en producción: `SMTP_HOST`, `MAIL_FROM`, `PUBLIC_URL` |
+| `MAIL_FROM`, `MAIL_FROM_NAME`, `MAIL_REPLY_TO` | Remitente verificado en el proveedor y reply-to |
+
+> Desarrollo: `docker-compose.dev.yml` levanta **Mailpit** (`http://localhost:8025`) como SMTP de pruebas; el enlace de recuperación apunta a `http://localhost:5175`.
 
 ## Desarrollo
 
@@ -299,6 +315,10 @@ git checkout main && git merge develop && git push origin main   # publicar camb
 - [x] Register
 - [x] Manejo de sesión
 - [x] Redirecciones SSO
+- [x] Sistema de diseño Maxan, shell accesible, metadata/OG y 404 real (WP-20)
+- [x] Registro con confirmación, checklist, consentimiento y recuperación/cambio de contraseña (WP-21)
+- [ ] Prueba en navegador del flujo WP-21 (Mailpit) y Lighthouse de nuevas pantallas
+- [ ] Despliegue a producción: migración `28_password_reset_tokens.sql` y variables SMTP en `.env.prod`
 
 ### Fase 4 - Integración ERP
 - [x] Código SSO preparado en maxan-erp (rama `develop`, flag `VITE_AUTH_DELEGATED` off por defecto)

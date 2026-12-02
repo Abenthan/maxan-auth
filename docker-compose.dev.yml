@@ -20,6 +20,12 @@ services:
     env_file: .env.dev
     environment:
       NODE_ENV: development
+      PUBLIC_URL: http://localhost:5175
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_FROM: no-reply@maxansistemas.com
+    depends_on:
+      - mailpit
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -28,6 +34,16 @@ services:
       resources:
         limits:
           memory: 256M
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: maxan-auth-mailpit-dev
+    ports:
+      - "127.0.0.1:8025:8025"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
 
   auth-frontend:
     build:

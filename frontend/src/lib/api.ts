@@ -41,10 +41,45 @@ export interface RegisterPayload {
   apellidos: string
   email: string
   password: string
+  password_confirm: string
+  acepta_datos: boolean
 }
 
-export async function register(payload: RegisterPayload): Promise<{ success: boolean; message: string }> {
-  const { data } = await api.post('/auth/register', payload)
+export interface MessageResponse {
+  success: boolean
+  message: string
+}
+
+export async function register(payload: RegisterPayload): Promise<MessageResponse> {
+  const { data } = await api.post<MessageResponse>('/auth/register', payload)
+  return data
+}
+
+export async function forgotPassword(payload: {
+  email: string
+  app?: string | null
+  redirect?: string | null
+}): Promise<MessageResponse> {
+  const { data } = await api.post<MessageResponse>('/auth/forgot-password', payload)
+  return data
+}
+
+export async function resetPassword(payload: {
+  token: string
+  password: string
+  password_confirm: string
+}): Promise<MessageResponse> {
+  const { data } = await api.post<MessageResponse>('/auth/reset-password', payload)
+  return data
+}
+
+export async function changePassword(
+  token: string,
+  payload: { password_actual: string; password_nueva: string; password_nueva_confirmacion: string }
+): Promise<MessageResponse> {
+  const { data } = await api.post<MessageResponse>('/auth/change-password', payload, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
   return data
 }
 

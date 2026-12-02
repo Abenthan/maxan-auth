@@ -1,20 +1,55 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import Logo from '../components/Logo'
+import PasswordField from '../components/PasswordField'
+import PasswordRequirements, { PASSWORD_MIN_LENGTH } from '../components/PasswordRequirements'
 import { register, errorMessage } from '../lib/api'
+import { authLink, readAuthContext } from '../lib/redirect'
+import { usePageMeta } from '../lib/seo'
 
 export default function Register() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const { app, redirect } = readAuthContext(searchParams)
   const [nombres, setNombres] = useState('')
   const [apellidos, setApellidos] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [passwordConfirm, setPasswordConfirm] = useState('')
+  const [acceptsData, setAcceptsData] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  const confirmRef = useRef<HTMLInputElement>(null)
+  const errorId = 'register-error'
+  const requirementsId = 'password-requirements'
+  const passwordDescribedBy = `${requirementsId}${error ? ` ${errorId}` : ''}`
+
+  usePageMeta({
+    title: 'Crear cuenta — Maxan Sistemas',
+    description: 'Crea tu cuenta de cliente para acceder al ERP, la tienda y los servicios de Maxan.',
+    path: '/register',
+  })
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus()
+  }, [error])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError('')
+
+    if (password !== passwordConfirm) {
+      setError('Las contraseñas no coinciden. Revisa la confirmación.')
+      confirmRef.current?.focus()
+      return
+    }
+    if (!acceptsData) {
+      setError('Debes autorizar el tratamiento de tus datos personales para crear la cuenta.')
+      return
+    }
+
     setSubmitting(true)
     try {
       await register({
@@ -22,8 +57,10 @@ export default function Register() {
         apellidos: apellidos.trim(),
         email: email.trim().toLowerCase(),
         password,
+        password_confirm: passwordConfirm,
+        acepta_datos: acceptsData,
       })
-      navigate('/login?registered=1')
+      navigate(authLink('/login', { app, redirect }, { registered: '1' }))
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -31,93 +68,149 @@ export default function Register() {
     }
   }
 
-  const inputClass =
-    'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500'
-
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-brand-100 via-slate-50 to-brand-50 p-4">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-maxan-primary-soft via-maxan-bg to-maxan-bg px-4 py-12">
       <div className="w-full max-w-md">
-        <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Maxan Sistemas</h1>
-          <p className="text-sm text-slate-500 mt-1">Crea tu cuenta de cliente</p>
-        </div>
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-200 p-8">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+        <div className="card p-8 shadow-maxan-md sm:p-10">
+          <Link
+            to="/"
+            aria-label="Maxan Sistemas, inicio"
+            className="inline-flex min-h-11 items-center rounded-maxan-sm"
+          >
+            <Logo className="h-10 w-auto" />
+          </Link>
+          <h1 className="mt-6 text-2xl font-bold tracking-tight text-maxan-navy">Crear cuenta</h1>
+          <p className="mt-2 text-sm text-maxan-text-secondary">
+            Una cuenta para el ERP, la tienda y los servicios de Maxan.
+          </p>
+
+          <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="nombres" className="block text-sm font-medium text-slate-700 mb-1">
+                <label htmlFor="nombres" className="field-label">
                   Nombres
                 </label>
                 <input
                   id="nombres"
+                  name="nombres"
                   type="text"
                   autoComplete="given-name"
                   required
                   value={nombres}
                   onChange={(e) => setNombres(e.target.value)}
-                  className={inputClass}
+                  aria-invalid={Boolean(error) || undefined}
+                  aria-describedby={error ? errorId : undefined}
+                  className="field-input"
                 />
               </div>
               <div>
-                <label htmlFor="apellidos" className="block text-sm font-medium text-slate-700 mb-1">
+                <label htmlFor="apellidos" className="field-label">
                   Apellidos
                 </label>
                 <input
                   id="apellidos"
+                  name="apellidos"
                   type="text"
                   autoComplete="family-name"
                   required
                   value={apellidos}
                   onChange={(e) => setApellidos(e.target.value)}
-                  className={inputClass}
+                  aria-invalid={Boolean(error) || undefined}
+                  aria-describedby={error ? errorId : undefined}
+                  className="field-input"
                 />
               </div>
             </div>
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="email" className="field-label">
                 Correo electrónico
               </label>
               <input
                 id="email"
+                name="email"
                 type="email"
                 autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className={inputClass}
+                aria-invalid={Boolean(error) || undefined}
+                aria-describedby={error ? errorId : undefined}
+                className="field-input"
               />
             </div>
             <div>
-              <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1">
-                Contraseña
-              </label>
-              <input
+              <PasswordField
                 id="password"
-                type="password"
+                name="password"
+                label="Contraseña"
                 autoComplete="new-password"
-                required
-                minLength={6}
+                minLength={PASSWORD_MIN_LENGTH}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className={inputClass}
+                onChange={setPassword}
+                invalid={Boolean(error)}
+                describedBy={passwordDescribedBy}
               />
-              <p className="mt-1 text-xs text-slate-400">Mínimo 6 caracteres</p>
+              <PasswordRequirements id={requirementsId} password={password} confirmation={passwordConfirm} />
             </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-medium py-2 text-sm transition-colors"
-            >
+            <div>
+              <PasswordField
+                id="password-confirm"
+                name="password_confirm"
+                label="Confirmar contraseña"
+                autoComplete="new-password"
+                minLength={PASSWORD_MIN_LENGTH}
+                value={passwordConfirm}
+                onChange={setPasswordConfirm}
+                invalid={Boolean(error)}
+                describedBy={error ? errorId : undefined}
+                inputRef={confirmRef}
+              />
+            </div>
+            <div className="flex items-start gap-3">
+              <input
+                id="acepta-datos"
+                name="acepta_datos"
+                type="checkbox"
+                required
+                checked={acceptsData}
+                onChange={(e) => setAcceptsData(e.target.checked)}
+                aria-invalid={Boolean(error && !acceptsData) || undefined}
+                aria-describedby="acepta-datos-detalle"
+                className="mt-1 h-5 w-5 shrink-0 rounded border-maxan-border-control accent-maxan-primary"
+              />
+              <label htmlFor="acepta-datos" className="text-sm text-maxan-text-secondary">
+                Autorizo a Maxan Sistemas a tratar mis datos personales para crear y administrar mi cuenta.
+              </label>
+            </div>
+            <p id="acepta-datos-detalle" className="field-hint -mt-3">
+              Para ejercer tus derechos escribe a{' '}
+              <a href="mailto:hola@maxansistemas.com" className="font-semibold text-maxan-primary underline">
+                hola@maxansistemas.com
+              </a>
+              .
+            </p>
+            {error && (
+              <p
+                id={errorId}
+                ref={errorRef}
+                role="alert"
+                tabIndex={-1}
+                className="rounded-maxan-md border border-maxan-danger bg-maxan-surface px-4 py-3 text-sm font-medium text-maxan-danger focus:outline-none focus:ring-2 focus:ring-maxan-danger"
+              >
+                {error}
+              </p>
+            )}
+            <button type="submit" disabled={submitting} className="btn btn-primary w-full">
               {submitting ? 'Creando cuenta…' : 'Crear cuenta'}
             </button>
           </form>
-          <p className="mt-4 text-center text-sm text-slate-500">
-            ¿Ya tienes cuenta?{' '}
-            <Link to="/login" className="text-brand-600 hover:underline font-medium">
-              Inicia sesión
+
+          <div className="mt-6 border-t border-maxan-border pt-6">
+            <p className="text-center text-sm text-maxan-text-secondary">¿Ya tienes cuenta?</p>
+            <Link to={authLink('/login', { app, redirect })} className="btn btn-secondary mt-3 w-full">
+              Iniciar sesión
             </Link>
-          </p>
+          </div>
         </div>
       </div>
     </div>
