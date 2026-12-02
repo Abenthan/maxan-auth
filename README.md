@@ -98,7 +98,7 @@ maxan-auth/
 │   │       └── Register.tsx       # Registro clientes de tienda (rol "Cliente Tienda")
 │   ├── Dockerfile                 # Build → nginx:alpine (serve dist)
 │   ├── Dockerfile.dev             # Vite dev con HMR
-│   ├── nginx.conf                 # Proxy /api → http://auth-backend:3006
+│   ├── nginx.conf                 # Proxy /api → auth-backend:3006 (variable + resolver DNS Docker; re-resuelve si el backend cambia de IP)
 │   ├── .dockerignore
 │   └── vite.config.ts             # Plugin tailwind, proxy dev /api → auth-backend (env VITE_API_PROXY), puerto 5175
 ├── db/
