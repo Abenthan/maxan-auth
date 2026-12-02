@@ -65,7 +65,9 @@ Sigue el patrón de **maxan-erp** (dos compose: dev y prod). La BD es compartida
 
 **Contenedores**: `maxan-auth-backend[-dev]`, `maxan-auth-frontend[-dev]`. Backend interno en 3006 (no expuesto en prod); frontend expone 8081 (Caddy) en prod y **5175** en dev (Vite HMR, puerto único del ecosistema para evitar choque con ERP 5173, Bekko 5174 y web 5176).
 
-**Dockerfiles**: backend prod multi-stage `node:20-alpine` (no-root, healthcheck `/health`), backend dev `node:20-alpine` + nodemon; frontend prod builder node → `nginx:alpine` + `nginx.conf` (proxy `/api/` → `http://auth-backend:3006/api/`; `/`, `/login` y `/register` sirven la SPA con 200 y las rutas desconocidas devuelven **404 real** sin afectar `/api/` ni `/health`), frontend dev Vite con HMR. `.dockerignore` en ambos.
+**Dockerfiles**: backend prod multi-stage `node:20-alpine` (no-root, healthcheck `/health`), backend dev `node:20-alpine` + nodemon; frontend prod builder node → `nginx:alpine` + `nginx.conf` (proxy `/api/` → `auth-backend:3006` **con variable + `resolver 127.0.0.11 valid=10s`**; `/`, `/login`, `/register` y las rutas WP-21 sirven la SPA con 200 y las rutas desconocidas devuelven **404 real** sin afectar `/api/` ni `/health`), frontend dev Vite con HMR. `.dockerignore` en ambos.
+
+> **Fix infra 2026-12-02 (incidente catálogo tienda/auth 502)**: el `proxy_pass` estático cacheaba la IP del backend al arrancar; al recrearse `auth-backend` (cambio de IP en `maxan_shared`), nginx quedaba apuntando a la IP vieja → 502 permanente. Ahora `set $auth_backend http://auth-backend:3006` + `proxy_pass $auth_backend$request_uri` re-resuelve el DNS en tiempo de petición. Además el healthcheck del frontend pasó de `http://localhost:80/` (resolvía a IPv6 `[::1]` → `unhealthy` permanente) a `http://127.0.0.1:80/` (mismo fix que tienda WP-11). Remediación inmediata del incidente: `docker exec maxan-auth-frontend nginx -s reload`.
 
 ## Arquitectura SSO
 - Auth emite JWT firmados con el **mismo `JWT_SECRET`** de producción del ERP → el ERP valida tokens sin cambios en su middleware.

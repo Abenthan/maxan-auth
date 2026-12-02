@@ -108,7 +108,7 @@ maxan-auth/
 │   ├── public/                    # Logo, favicons, manifest y robots.txt
 │   ├── Dockerfile                 # Build → nginx:alpine (serve dist)
 │   ├── Dockerfile.dev             # Vite dev con HMR
-│   ├── nginx.conf                 # Proxy /api + rutas válidas y 404 real
+│   ├── nginx.conf                 # Proxy /api (variable + resolver DNS Docker; re-resuelve si el backend cambia de IP) + rutas válidas y 404 real
 │   ├── .dockerignore
 │   └── vite.config.ts             # Plugin tailwind, proxy dev /api → auth-backend (env VITE_API_PROXY), puerto 5175
 ├── db/
