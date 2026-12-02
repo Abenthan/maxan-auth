@@ -317,7 +317,8 @@ git checkout main && git merge develop && git push origin main   # publicar camb
 - [x] Redirecciones SSO
 - [x] Sistema de diseño Maxan, shell accesible, metadata/OG y 404 real (WP-20)
 - [x] Registro con confirmación, checklist, consentimiento y recuperación/cambio de contraseña (WP-21)
-- [ ] Prueba en navegador del flujo WP-21 (Mailpit) y Lighthouse de nuevas pantallas
+- [x] Prueba en navegador del flujo WP-21 (Mailpit): 14/14 checks E2E en dev (2026-12-02, Chrome headless)
+- [ ] Lighthouse de nuevas pantallas
 - [ ] Despliegue a producción: migración `28_password_reset_tokens.sql` y variables SMTP en `.env.prod`
 
 ### Fase 4 - Integración ERP
