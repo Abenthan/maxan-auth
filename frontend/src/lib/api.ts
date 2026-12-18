@@ -8,8 +8,12 @@ export interface User {
   email: string
   nombres: string
   apellidos: string
+  /** Empresa cliente (portal de soporte); null si no tiene. */
+  tercero_id: number | null
   roles: string[]
   permisos: string[]
+  /** true si tiene algún rol del equipo Maxan (puede entrar al ERP). */
+  interno: boolean
 }
 
 export interface SessionResponse {

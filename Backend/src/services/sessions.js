@@ -5,15 +5,19 @@ function hashToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-function buildTokenPayload(user, roles, permisos) {
+// tercero_id: empresa cliente del usuario (portal de soporte; null si no tiene).
+// interno: true si tiene algún rol del equipo Maxan; el ERP rechaza tokens con interno = false.
+function buildTokenPayload(user, { roles, permisos, interno }) {
   return {
     id: user.id,
     empresa_id: user.empresa_id,
     username: user.username,
     nombres: user.nombres,
     apellidos: user.apellidos,
+    tercero_id: user.tercero_id ?? null,
     roles,
     permisos,
+    interno,
   };
 }
 

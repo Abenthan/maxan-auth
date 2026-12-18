@@ -31,15 +31,18 @@ function getPool(req) {
   return req.app.locals.pool;
 }
 
+// interno = tiene al menos un rol del equipo Maxan (usuarios.roles.externo = false).
+// Los usuarios solo con roles de cliente (Cliente Tienda, Cliente Helpdesk) no entran al ERP.
 async function cargarRolesPermisos(pool, usuarioId) {
   const rolesResult = await pool.query(
-    `SELECT r.nombre
+    `SELECT r.nombre, r.externo
      FROM usuarios.roles r
      JOIN usuarios.usuarios_roles ur ON ur.rol_id = r.id
      WHERE ur.usuario_id = $1`,
     [usuarioId]
   );
   const roles = rolesResult.rows.map((r) => r.nombre);
+  const interno = rolesResult.rows.some((r) => !r.externo);
 
   const permisosResult = await pool.query(
     `SELECT DISTINCT p.codigo
@@ -51,10 +54,10 @@ async function cargarRolesPermisos(pool, usuarioId) {
   );
   const permisos = permisosResult.rows.map((p) => p.codigo);
 
-  return { roles, permisos };
+  return { roles, permisos, interno };
 }
 
-function formatearUser(user, roles, permisos) {
+function formatearUser(user, { roles, permisos, interno }) {
   return {
     id: user.id,
     empresa_id: user.empresa_id,
@@ -63,8 +66,10 @@ function formatearUser(user, roles, permisos) {
     email: user.email,
     nombres: user.nombres,
     apellidos: user.apellidos,
+    tercero_id: user.tercero_id ?? null,
     roles,
     permisos,
+    interno,
   };
 }
 
@@ -94,14 +99,14 @@ async function login(req, res) {
       return res.status(401).json({ error: "Credenciales inválidas" });
     }
 
-    const { roles, permisos } = await cargarRolesPermisos(pool, user.id);
-    const token = jwt.sign(buildTokenPayload(user, roles, permisos), JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+    const acceso = await cargarRolesPermisos(pool, user.id);
+    const token = jwt.sign(buildTokenPayload(user, acceso), JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     const expiresAt = new Date(jwt.decode(token).exp * 1000);
 
     await createSession(pool, user.id, token, expiresAt);
     setSessionCookie(res, token, expiresAt);
 
-    res.json({ token, user: formatearUser(user, roles, permisos) });
+    res.json({ token, user: formatearUser(user, acceso) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -195,7 +200,7 @@ async function session(req, res) {
     }
 
     const userResult = await pool.query(
-      `SELECT u.id, u.empresa_id, e.nombre AS empresa_nombre, u.username, u.email, u.nombres, u.apellidos, u.activo
+      `SELECT u.id, u.empresa_id, e.nombre AS empresa_nombre, u.username, u.email, u.nombres, u.apellidos, u.activo, u.tercero_id
        FROM usuarios.usuarios u
        JOIN usuarios.empresas e ON e.id = u.empresa_id
        WHERE u.id = $1 AND u.activo = true`,
@@ -207,14 +212,14 @@ async function session(req, res) {
     }
 
     const user = userResult.rows[0];
-    const { roles, permisos } = await cargarRolesPermisos(pool, user.id);
-    const nuevoToken = jwt.sign(buildTokenPayload(user, roles, permisos), JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+    const acceso = await cargarRolesPermisos(pool, user.id);
+    const nuevoToken = jwt.sign(buildTokenPayload(user, acceso), JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
     const expiresAt = new Date(jwt.decode(nuevoToken).exp * 1000);
 
     await createSession(pool, user.id, nuevoToken, expiresAt);
     setSessionCookie(res, nuevoToken, expiresAt);
 
-    res.json({ token: nuevoToken, user: formatearUser(user, roles, permisos) });
+    res.json({ token: nuevoToken, user: formatearUser(user, acceso) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -256,8 +261,10 @@ async function me(req, res) {
 
     res.json({
       ...userResult.rows[0],
+      tercero_id: req.user.tercero_id ?? null,
       roles: req.user.roles,
       permisos: req.user.permisos,
+      interno: req.user.interno,
     });
   } catch (error) {
     res.status(500).json({ error: error.message });

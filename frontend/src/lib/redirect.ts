@@ -3,6 +3,7 @@ const ECOSYSTEM_HOSTS = new Set([
   'www.maxansistemas.com',
   'erp.maxansistemas.com',
   'tienda.maxansistemas.com',
+  'soporte.maxansistemas.com',
   'auth.maxansistemas.com',
 ])
 

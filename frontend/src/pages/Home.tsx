@@ -1,25 +1,8 @@
 import { Link } from 'react-router-dom'
 import Logo from '../components/Logo'
 import { useAuth } from '../context/AuthContext'
+import { APPS } from '../lib/apps'
 import { usePageMeta } from '../lib/seo'
-
-const APPS = [
-  {
-    name: 'ERP',
-    description: 'Operación, ventas, inventario y reportes.',
-    href: 'https://erp.maxansistemas.com',
-  },
-  {
-    name: 'Tienda',
-    description: 'Catálogo, cotizaciones y pedidos.',
-    href: 'https://tienda.maxansistemas.com',
-  },
-  {
-    name: 'Sitio corporativo',
-    description: 'Servicios, agenda y contacto.',
-    href: 'https://maxansistemas.com',
-  },
-]
 
 export default function Home() {
   const { user, loading, logout } = useAuth()
@@ -32,6 +15,8 @@ export default function Home() {
   })
 
   const iniciales = `${user?.nombres?.[0] ?? ''}${user?.apellidos?.[0] ?? ''}`.toUpperCase() || 'M'
+  // Con sesión: solo las aplicaciones a las que puede entrar (ERP solo equipo Maxan, Soporte solo clientes de soporte).
+  const misApps = user ? APPS.filter((a) => a.puedeEntrar(user)) : APPS
 
   return (
     <div className="min-h-screen bg-maxan-bg">
@@ -87,15 +72,11 @@ export default function Home() {
                 )}
 
                 <div className="mt-8 grid gap-3 sm:grid-cols-2">
-                  <a href="https://erp.maxansistemas.com" className="btn btn-primary">
-                    Ir al ERP
-                  </a>
-                  <a href="https://tienda.maxansistemas.com" className="btn btn-secondary">
-                    Ir a la tienda
-                  </a>
-                  <a href="https://maxansistemas.com" className="btn btn-secondary">
-                    Sitio corporativo
-                  </a>
+                  {misApps.map((a, i) => (
+                    <a key={a.id} href={a.href} className={`btn ${i === 0 ? 'btn-primary' : 'btn-secondary'}`}>
+                      {a.id === 'web' ? a.nombre : `Ir a ${a.nombre}`}
+                    </a>
+                  ))}
                   <Link to="/change-password" className="btn btn-secondary">
                     Cambiar contraseña
                   </Link>
@@ -112,14 +93,14 @@ export default function Home() {
               <div className="card mt-6 p-6 shadow-maxan-sm">
                 <h2 className="text-lg font-semibold text-maxan-navy">Tus aplicaciones</h2>
                 <ul className="mt-4 space-y-2">
-                  {APPS.map((app) => (
-                    <li key={app.name}>
+                  {misApps.map((app) => (
+                    <li key={app.id}>
                       <a
                         href={app.href}
                         className="flex min-h-11 flex-col justify-center rounded-maxan-md border border-maxan-border px-4 py-2 transition-colors hover:border-maxan-primary hover:bg-maxan-primary-soft sm:flex-row sm:items-center sm:justify-between"
                       >
-                        <span className="font-medium text-maxan-text">{app.name}</span>
-                        <span className="text-sm text-maxan-text-secondary">{app.description}</span>
+                        <span className="font-medium text-maxan-text">{app.nombre}</span>
+                        <span className="text-sm text-maxan-text-secondary">{app.descripcion}</span>
                       </a>
                     </li>
                   ))}
@@ -149,13 +130,13 @@ export default function Home() {
                 <h2 className="text-sm font-semibold text-maxan-navy">Ir a una aplicación</h2>
                 <ul className="mt-3 space-y-2">
                   {APPS.map((app) => (
-                    <li key={app.name}>
+                    <li key={app.id}>
                       <a
                         href={app.href}
                         className="flex min-h-11 flex-col justify-center rounded-maxan-md border border-maxan-border px-4 py-2 transition-colors hover:border-maxan-primary hover:bg-maxan-primary-soft sm:flex-row sm:items-center sm:justify-between"
                       >
-                        <span className="font-medium text-maxan-text">{app.name}</span>
-                        <span className="text-sm text-maxan-text-secondary">{app.description}</span>
+                        <span className="font-medium text-maxan-text">{app.nombre}</span>
+                        <span className="text-sm text-maxan-text-secondary">{app.descripcion}</span>
                       </a>
                     </li>
                   ))}

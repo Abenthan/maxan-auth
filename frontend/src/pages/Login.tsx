@@ -5,14 +5,19 @@ import Logo from '../components/Logo'
 import PasswordField from '../components/PasswordField'
 import { useAuth } from '../context/AuthContext'
 import { errorMessage } from '../lib/api'
+import { appDestino, puedeIrA } from '../lib/apps'
 import { authLink, readAuthContext, redirectWithToken } from '../lib/redirect'
 import { usePageMeta } from '../lib/seo'
 
 export default function Login() {
-  const { login, user, token, loading } = useAuth()
+  const { login, logout, user, token, loading } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { app, redirect } = readAuthContext(searchParams)
+  const destino = appDestino(app, redirect)
+  // Con sesión pero sin acceso a la app de destino: no se redirige (la app lo
+  // rechazaría y volvería aquí, en bucle); se muestra un aviso.
+  const sinAcceso = Boolean(user && redirect && !puedeIrA(user, app, redirect))
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -30,11 +35,11 @@ export default function Login() {
   })
 
   useEffect(() => {
-    if (!loading && user && token) {
+    if (!loading && user && token && !sinAcceso) {
       if (redirect) window.location.assign(redirectWithToken(redirect, token))
       else navigate('/')
     }
-  }, [loading, user, token, redirect, navigate])
+  }, [loading, user, token, redirect, navigate, sinAcceso])
 
   useEffect(() => {
     if (error) errorRef.current?.focus()
@@ -45,7 +50,9 @@ export default function Login() {
     setError('')
     setSubmitting(true)
     try {
-      const { token: loginToken } = await login(username.trim(), password)
+      const { token: loginToken, user: loginUser } = await login(username.trim(), password)
+      // Sin acceso al destino: el aviso se muestra solo (sinAcceso se deriva del usuario).
+      if (redirect && !puedeIrA(loginUser, app, redirect)) return
       if (redirect) window.location.assign(redirectWithToken(redirect, loginToken))
       else navigate('/')
     } catch (err) {
@@ -53,6 +60,39 @@ export default function Login() {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  if (sinAcceso && user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-maxan-primary-soft via-maxan-bg to-maxan-bg px-4 py-12">
+        <div className="w-full max-w-md">
+          <div className="card p-8 shadow-maxan-md sm:p-10">
+            <Link
+              to="/"
+              aria-label="Maxan Sistemas, inicio"
+              className="inline-flex min-h-11 items-center rounded-maxan-sm"
+            >
+              <Logo className="h-10 w-auto" />
+            </Link>
+            <h1 className="mt-6 text-2xl font-bold tracking-tight text-maxan-navy">
+              Sin acceso {destino ? `a ${destino.nombre}` : 'a esta aplicación'}
+            </h1>
+            <p role="status" className="mt-3 text-sm text-maxan-text-secondary">
+              Iniciaste sesión como <strong className="text-maxan-text">{user.email}</strong>, pero esta cuenta no tiene
+              acceso {destino ? `a ${destino.nombre}` : 'a esa aplicación'}. Si crees que es un error, escríbenos.
+            </p>
+            <div className="mt-8 grid gap-3">
+              <Link to="/" className="btn btn-primary w-full">
+                Ver mis aplicaciones
+              </Link>
+              <button type="button" onClick={() => void logout()} className="btn btn-secondary w-full">
+                Entrar con otra cuenta
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -68,7 +108,7 @@ export default function Login() {
           </Link>
           <h1 className="mt-6 text-2xl font-bold tracking-tight text-maxan-navy">Iniciar sesión</h1>
           <p className="mt-2 text-sm text-maxan-text-secondary">
-            {app ? `Acceso para ${app}` : 'Entra con tu cuenta de Maxan Sistemas'}
+            {destino ? `Acceso a ${destino.nombre}` : app ? `Acceso para ${app}` : 'Entra con tu cuenta de Maxan Sistemas'}
           </p>
 
           {registered && (

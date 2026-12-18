@@ -29,6 +29,9 @@ async function seedPermisosTienda(pool) {
     rol = rol.rows[0].id;
   }
 
+  // Rol de cliente (usuarios.roles.externo, migración 35 de maxan-db): sin acceso al ERP.
+  await pool.query("UPDATE usuarios.roles SET externo = true WHERE id = $1 AND externo = false", [rol]);
+
   for (const p of PERMISOS_TIENDA) {
     const perm = await pool.query("SELECT id FROM usuarios.permisos WHERE codigo = $1", [p.codigo]);
     if (perm.rows.length > 0) {

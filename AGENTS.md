@@ -75,6 +75,16 @@ Sigue el patrón de **maxan-erp** (dos compose: dev y prod). La BD es compartida
 - **Desarrollo**: cookie `sameSite: "lax"` + `secure: false` (HTTP). JWT se pasa via `?token=` en la URL al redirigir al ERP (evita problemas cross-origin con cookies en dev).
 - Misma **PostgreSQL del ERP**, schema `usuarios` → sin duplicación de datos.
 
+### Acceso por aplicación (portal de soporte, 2026-12-18, rama `portal-soporte`)
+- El JWT incluye además `tercero_id` (empresa cliente del usuario, `usuarios.usuarios.tercero_id`, o `null`) e `interno` (`true` si tiene algún rol con `usuarios.roles.externo = false`). Requiere la migración `maxan-db/35_portal_soporte_clientes.sql` (columnas `tercero_id`, `contacto_id`, `roles.externo`): **aplicarla antes de desplegar auth**, si no el login falla.
+- Roles de cliente (`externo = true`): Cliente Tienda y Cliente Helpdesk. Se combinan entre sí, nunca con roles internos (lo valida el ERP al asignar roles). `seed/tienda.js` marca Cliente Tienda como externo.
+- `Frontend/src/lib/apps.ts`: catálogo de apps y `puedeEntrar(user)` — ERP solo `interno`; Soporte (`soporte.maxansistemas.com`) con permiso `soporte.acceso` y `tercero_id`; tienda y web para todos. Destino según `?app=` o el host del `redirect`.
+- `Login.tsx`: si el usuario no puede entrar al destino **no redirige** (el ERP lo rechazaría → bucle) y muestra "Sin acceso a …" con "Ver mis aplicaciones" / "Entrar con otra cuenta". `Home.tsx` lista solo las apps permitidas.
+- Es guía de UX: la protección real está en cada app (el ERP responde 403 `SIN_ACCESO_ERP` a tokens con `interno: false` y su login propio rechaza cuentas sin rol interno).
+- `soporte.maxansistemas.com` agregado a la allowlist de redirect del frontend; en producción hay que añadirlo también a `CORS_ORIGINS` de `.env.prod` (allowlist del backend).
+- Dev: `docker-compose.dev.yml` usa `nodemon --legacy-watch` y `VITE_WATCH_POLLING=true` (Docker Desktop en Windows no propaga eventos de archivos).
+- Verificado en dev (Chrome headless): cliente en login propio del ERP → "Esta cuenta no tiene acceso al ERP"; cliente en auth con destino ERP → "Sin acceso a ERP" sin navegaciones extra; inicio del cliente → Soporte, Tienda, Sitio; Operador → redirigido al ERP.
+
 ### Flujo de login (SSO por redirect)
 1. SPA del ERP sin sesión → redirige a `auth.maxansistemas.com/login?app=erp&redirect=...`.
 2. Auth valida credenciales → setea cookie de sesión → redirige a la app original **con `?token=<jwt>` en la URL**.
